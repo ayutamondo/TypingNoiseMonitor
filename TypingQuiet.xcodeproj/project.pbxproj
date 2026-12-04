@@ -1,0 +1,304 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		EAA000000000000000000002 /* AmbientNoiseGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAA000000000000000000001 /* AmbientNoiseGate.swift */; };
+		1F1263E29973AF7DA4E80AF5 /* KeyboardMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00D43422C10C39EF8C52BBFD /* KeyboardMonitor.swift */; };
+		52CBC8B2767CE773FB379800 /* AudioMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83AC3F8E1571EFB340F10E9A /* AudioMonitor.swift */; };
+		55FEE792DB3A2748B17B5560 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A76D10EEBE2F521D0F0B830 /* SettingsView.swift */; };
+		6C914FF28CD75929AC55BC98 /* AudioFeatureExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FD75C81A028CA3DCDF2CB5B /* AudioFeatureExtractor.swift */; };
+		79BD119FD8D3EDE38D73608E /* Scoring.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52A20B1337CFCDF750463BAF /* Scoring.swift */; };
+		7E160830877905C0C3F6D074 /* MenuBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7D935ACE33A570FE2451C /* MenuBarView.swift */; };
+		8C3BEEAD0C5D5EB8F4F1C620 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC7830A88CFB622075C5F448 /* Models.swift */; };
+		9933C1F2D5145CB68BED0EAB /* AlertEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D06619708AA691869327C83 /* AlertEngine.swift */; };
+		A11C0B000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A11C0B000000000000000002 /* Assets.xcassets */; };
+		AF669FC2E4BA977F8F597492 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B0DF0AE64ED66D766215F1 /* NotificationManager.swift */; };
+		CCBD5C1283E39080FC92F04A /* CalibrationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAEE73DF7116AFD43E506CF2 /* CalibrationStore.swift */; };
+		F6CA9841C71F499EE772B302 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D8FB392C6B34080B6094A8C /* AppModel.swift */; };
+		FCF483D75C3893B059C69869 /* TypingQuietApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 890510E78AC91DD8FAF24620 /* TypingQuietApp.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		00D43422C10C39EF8C52BBFD /* KeyboardMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardMonitor.swift; sourceTree = "<group>"; };
+		0D06619708AA691869327C83 /* AlertEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertEngine.swift; sourceTree = "<group>"; };
+		27B0DF0AE64ED66D766215F1 /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+		38A007151ABE87CC01A5B6E9 /* TypingNoiseMonitor.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TypingNoiseMonitor.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4A76D10EEBE2F521D0F0B830 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		4D8FB392C6B34080B6094A8C /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		4FD75C81A028CA3DCDF2CB5B /* AudioFeatureExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioFeatureExtractor.swift; sourceTree = "<group>"; };
+		52A20B1337CFCDF750463BAF /* Scoring.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scoring.swift; sourceTree = "<group>"; };
+		EAA000000000000000000001 /* AmbientNoiseGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmbientNoiseGate.swift; sourceTree = "<group>"; };
+		7F2BE8911D70FFFB5EDE37FF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		83AC3F8E1571EFB340F10E9A /* AudioMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioMonitor.swift; sourceTree = "<group>"; };
+		890510E78AC91DD8FAF24620 /* TypingQuietApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypingQuietApp.swift; sourceTree = "<group>"; };
+		A11C0B000000000000000002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		BAEE73DF7116AFD43E506CF2 /* CalibrationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalibrationStore.swift; sourceTree = "<group>"; };
+		CC7830A88CFB622075C5F448 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		D1A7D935ACE33A570FE2451C /* MenuBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7561BFB015D8F536760CB671 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		021F2B7F3E0C61452C987484 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				38A007151ABE87CC01A5B6E9 /* TypingNoiseMonitor.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		1DF401F405384E02A0BF02D3 /* TypingQuiet */ = {
+			isa = PBXGroup;
+			children = (
+				A11C0B000000000000000002 /* Assets.xcassets */,
+				890510E78AC91DD8FAF24620 /* TypingQuietApp.swift */,
+				4D8FB392C6B34080B6094A8C /* AppModel.swift */,
+				F53F5819D96C89B8ADBB36B2 /* Core */,
+				D072337BD2CD1B18DAEC184E /* Services */,
+				38DC3EC5BB18656AEB7EC09F /* Views */,
+				7F2BE8911D70FFFB5EDE37FF /* Info.plist */,
+			);
+			path = TypingQuiet;
+			sourceTree = "<group>";
+		};
+		38DC3EC5BB18656AEB7EC09F /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				D1A7D935ACE33A570FE2451C /* MenuBarView.swift */,
+				4A76D10EEBE2F521D0F0B830 /* SettingsView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		6CFC827E67DCAE34C72B9CED = {
+			isa = PBXGroup;
+			children = (
+				1DF401F405384E02A0BF02D3 /* TypingQuiet */,
+				021F2B7F3E0C61452C987484 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D072337BD2CD1B18DAEC184E /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				83AC3F8E1571EFB340F10E9A /* AudioMonitor.swift */,
+				00D43422C10C39EF8C52BBFD /* KeyboardMonitor.swift */,
+				BAEE73DF7116AFD43E506CF2 /* CalibrationStore.swift */,
+				27B0DF0AE64ED66D766215F1 /* NotificationManager.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		F53F5819D96C89B8ADBB36B2 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				CC7830A88CFB622075C5F448 /* Models.swift */,
+				52A20B1337CFCDF750463BAF /* Scoring.swift */,
+				0D06619708AA691869327C83 /* AlertEngine.swift */,
+				4FD75C81A028CA3DCDF2CB5B /* AudioFeatureExtractor.swift */,
+				EAA000000000000000000001 /* AmbientNoiseGate.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0E8A3AD980EC179856012B7E /* TypingQuiet */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 59B0A5CE57B81515E37D4159 /* Build configuration list for PBXNativeTarget "TypingQuiet" */;
+			buildPhases = (
+				BCE16DD0260827ECF338C787 /* Sources */,
+				7561BFB015D8F536760CB671 /* Frameworks */,
+				0189424A5A60FED329FA868E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TypingQuiet;
+			productName = TypingQuiet;
+			productReference = 38A007151ABE87CC01A5B6E9 /* TypingNoiseMonitor.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					0E8A3AD980EC179856012B7E = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 284472CD0D95D72706F5AEE0 /* Build configuration list for PBXProject "TypingQuiet" */;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = ja;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				ja,
+				Base,
+			);
+			mainGroup = 6CFC827E67DCAE34C72B9CED;
+			productRefGroup = 021F2B7F3E0C61452C987484 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0E8A3AD980EC179856012B7E /* TypingQuiet */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0189424A5A60FED329FA868E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A11C0B000000000000000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		BCE16DD0260827ECF338C787 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FCF483D75C3893B059C69869 /* TypingQuietApp.swift in Sources */,
+				F6CA9841C71F499EE772B302 /* AppModel.swift in Sources */,
+				8C3BEEAD0C5D5EB8F4F1C620 /* Models.swift in Sources */,
+				79BD119FD8D3EDE38D73608E /* Scoring.swift in Sources */,
+				EAA000000000000000000002 /* AmbientNoiseGate.swift in Sources */,
+				9933C1F2D5145CB68BED0EAB /* AlertEngine.swift in Sources */,
+				6C914FF28CD75929AC55BC98 /* AudioFeatureExtractor.swift in Sources */,
+				52CBC8B2767CE773FB379800 /* AudioMonitor.swift in Sources */,
+				1F1263E29973AF7DA4E80AF5 /* KeyboardMonitor.swift in Sources */,
+				CCBD5C1283E39080FC92F04A /* CalibrationStore.swift in Sources */,
+				AF669FC2E4BA977F8F597492 /* NotificationManager.swift in Sources */,
+				7E160830877905C0C3F6D074 /* MenuBarView.swift in Sources */,
+				55FEE792DB3A2748B17B5560 /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		5BDD486E465E20A146951F86 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = TypingQuiet/TypingQuiet.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 65;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = TypingQuiet/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 2.2.3;
+				PRODUCT_BUNDLE_IDENTIFIER = org.typingnoisemonitor.TypingQuiet;
+				PRODUCT_NAME = TypingNoiseMonitor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+		5E8ACABCCBE1DB5D311988C9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		96F032C02E8A3FC1B0365FA6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = TypingQuiet/TypingQuiet.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 65;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = TypingQuiet/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 2.2.3;
+				PRODUCT_BUNDLE_IDENTIFIER = org.typingnoisemonitor.TypingQuiet;
+				PRODUCT_NAME = TypingNoiseMonitor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		F84FD35CA8548076F2B51EDF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		284472CD0D95D72706F5AEE0 /* Build configuration list for PBXProject "TypingQuiet" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5E8ACABCCBE1DB5D311988C9 /* Debug */,
+				F84FD35CA8548076F2B51EDF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		59B0A5CE57B81515E37D4159 /* Build configuration list for PBXNativeTarget "TypingQuiet" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				96F032C02E8A3FC1B0365FA6 /* Debug */,
+				5BDD486E465E20A146951F86 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+}
