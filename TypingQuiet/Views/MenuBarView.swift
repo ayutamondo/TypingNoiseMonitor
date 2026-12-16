@@ -22,6 +22,7 @@ struct MenuBarView: View {
     private var permissionContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             PermissionSummaryView()
+            InputControls()
 
             if let error = model.lastError {
                 Text(error)
@@ -98,6 +99,54 @@ struct PermissionSummaryView: View {
             Text(title)
             Spacer()
             if !state { Button(actionTitle, action: action) }
+        }
+    }
+}
+
+struct InputControls: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("入力マイク", selection: Binding(get: { model.selectedUID }, set: model.selectInput)) {
+                let name = model.microphones.first { $0.device == model.defaultInput }?.name ?? "なし"
+                Text("システム既定（\(name)）").tag("")
+                if !model.selectedUID.isEmpty && model.selectedInput == nil {
+                    Text("未接続").tag(model.selectedUID)
+                }
+                ForEach(model.microphones) { mic in Text(mic.name).tag(mic.id) }
+            }
+            if model.monitoringEnabled {
+                InputMeter(level: model.inputMeter)
+            }
+            if let warning = model.inputWarning {
+                Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                Button("再接続") { model.startMonitoring() }
+            } else if model.signalMissing {
+                Label("入力が小さすぎます。マイクの選択と入力音量を確認してください。", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            } else if !model.monitoringEnabled {
+                Text("両方の権限を許可すると入力レベルを表示します。").foregroundStyle(.secondary)
+            } else if model.isMeasuringAmbientBaseline {
+                Text("環境音を測定中です。約3秒間、静かにしてください。").foregroundStyle(.secondary)
+            } else {
+                Text("このアプリだけの設定です。Macの既定の入力は変わりません。").foregroundStyle(.secondary)
+            }
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct InputMeter: View {
+    @ObservedObject var level: MenuBarAudioLevel
+
+    var body: some View {
+        HStack {
+            Image(systemName: "mic.fill").foregroundStyle(.secondary)
+            ProgressView(value: min(1, max(0, (level.decibels + 100) / 100)))
+                .accessibilityLabel("入力レベル")
+            Text("\(Int(level.decibels)) dBFS").monospacedDigit().font(.caption)
         }
     }
 }

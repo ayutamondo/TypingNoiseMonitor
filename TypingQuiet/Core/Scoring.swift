@@ -59,3 +59,29 @@ enum Scoring {
     }
 
 }
+
+/// Independent of the score: a genuine, quiet keystroke can still score zero.
+struct InputSignal {
+    private var started: TimeInterval?
+    private var lastSignal: TimeInterval?
+    private var lastBuffer: TimeInterval?
+
+    mutating func start(at time: TimeInterval) {
+        self = InputSignal()
+        started = time
+    }
+
+    mutating func ingest(rmsDB: Double, at time: TimeInterval) {
+        lastBuffer = time
+        if rmsDB.isFinite && rmsDB > -85 { lastSignal = time }
+    }
+
+    func missing(at time: TimeInterval) -> Bool {
+        guard let started else { return false }
+        return time - (lastSignal ?? started) >= 3 || time - (lastBuffer ?? started) >= 3
+    }
+
+    static func usable(peakDB: Double) -> Bool {
+        peakDB.isFinite && peakDB > -80
+    }
+}

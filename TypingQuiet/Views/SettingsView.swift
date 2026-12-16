@@ -68,6 +68,7 @@ struct SettingsView: View {
         case .dashboard:
             settingsScroll {
                 header
+                InputControls()
                 Picker("履歴の表示", selection: $selectedHistoryTab) {
                     ForEach(HistoryTab.allCases, id: \.self) { tab in
                         Text(tab.rawValue).tag(tab)
@@ -95,6 +96,7 @@ struct SettingsView: View {
         case .permissions:
             settingsScroll {
                 permissions
+                GroupBox("音声入力") { InputControls().padding(8) }
                 general
                 privacy
                 Button("アプリを終了") {

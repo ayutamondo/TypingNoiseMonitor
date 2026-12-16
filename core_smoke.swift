@@ -3,6 +3,19 @@ import Foundation
 @main
 struct CoreSmoke {
     static func main() {
+        var signal = InputSignal()
+        signal.start(at: 0)
+        precondition(!signal.missing(at: 2.9))
+        precondition(signal.missing(at: 3))
+        signal.ingest(rmsDB: -98, at: 4)
+        precondition(signal.missing(at: 4))
+        signal.ingest(rmsDB: -61, at: 5)
+        precondition(!signal.missing(at: 5))
+        precondition(signal.missing(at: 8))
+        precondition(!InputSignal.usable(peakDB: -82))
+        precondition(!InputSignal.usable(peakDB: .nan))
+        precondition(InputSignal.usable(peakDB: -70))
+
         let features = AudioFeatures(
             rmsDB: -30, peakDB: -15, transientDB: -20,
             lowBandShare: 0.15, midBandShare: 0.35, highBandShare: 0.50,

@@ -64,6 +64,79 @@ final class AppModel: ObservableObject {
     @Published var calibrationProgressText: String = ""
 
     private let audioMonitor = AudioMonitor()
+    @Published private(set) var microphones = Microphone.inputs()
+    @Published private(set) var selectedUID = UserDefaults.standard.string(forKey: "inputUID") ?? ""
+    @Published private(set) var defaultInput = Microphone.defaultDevice
+    @Published private(set) var inputWarning: String?
+    @Published private(set) var signalMissing = false
+    let inputMeter = MenuBarAudioLevel()
+    private var signal = InputSignal()
+    private var needsFreshBaseline = false
+    private var signalTimer: Timer?
+    private var lastMeterUpdate: TimeInterval = 0
+    private var restartInput: DispatchWorkItem?
+    private var wantsMonitoring = false
+
+    var selectedInput: Microphone? {
+        microphones.first { selectedUID.isEmpty ? $0.device == defaultInput : $0.id == selectedUID }
+    }
+
+    func selectInput(_ uid: String) {
+        guard uid != selectedUID else { return }
+        selectedUID = uid
+        UserDefaults.standard.set(uid, forKey: "inputUID")
+        refreshInputs(restart: true)
+    }
+
+    private func refreshInputs(restart: Bool) {
+        microphones = Microphone.inputs()
+        defaultInput = Microphone.defaultDevice
+        guard !shouldResumeMonitoringAfterWake else { return }
+        guard restart || audioMonitor.activeInput != selectedInput else { return }
+        let wasRunning = audioMonitor.isRunning
+        let resume = wantsMonitoring
+        if monitoringEnabled {
+            cancelCalibration()
+            stopMonitoring()
+        }
+        wantsMonitoring = resume
+        inputWarning = nil
+        guard selectedInput != nil else {
+            inputWarning = "選択したマイクが接続されていません。入力を選び直してください。"
+            if wasRunning { notifications.inputDisconnected() }
+            return
+        }
+        if resume { startMonitoring() }
+    }
+
+    private func beginAudio() throws {
+        guard let mic = selectedInput else {
+            throw NSError(domain: "TypingQuiet.Audio", code: 5, userInfo: [
+                NSLocalizedDescriptionKey: "選択したマイクが見つかりません。入力を選び直してください。"])
+        }
+        try audioMonitor.start(input: mic)
+        inputWarning = nil
+        if UserDefaults.standard.string(forKey: "baselineInputUID") != mic.id {
+            ambientBaselineReferenceDB = nil
+            UserDefaults.standard.removeObject(forKey: Self.ambientBaselineKey)
+        }
+        needsFreshBaseline = false
+        signal.start(at: ProcessInfo.processInfo.systemUptime)
+        signalMissing = false
+        signalTimer?.invalidate()
+        signalTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.audioMonitor.isRunning else { return }
+                let missing = self.signal.missing(at: ProcessInfo.processInfo.systemUptime)
+                if missing && !self.signalMissing {
+                    self.needsFreshBaseline = true
+                    self.cancelAmbientBaselineMeasurement()
+                    self.inputMeter.update(decibels: -120)
+                }
+                if self.signalMissing != missing { self.signalMissing = missing }
+            }
+        }
+    }
     private let keyboardMonitor = KeyboardMonitor()
     private let alertEngine = AlertEngine()
     private let calibrationStore = CalibrationStore()
@@ -201,6 +274,14 @@ final class AppModel: ObservableObject {
             self?.lastError = message
         }
 
+        Microphone.observeChanges { [weak self] in self?.refreshInputs(restart: false) }
+        audioMonitor.onConfigurationChange = { [weak self] in
+            guard let self else { return }
+            self.restartInput?.cancel()
+            let item = DispatchWorkItem { [weak self] in self?.refreshInputs(restart: true) }
+            self.restartInput = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: item)
+        }
         keyboardMonitor.start()
         if inputPermission == .granted && microphonePermission == .granted {
             startMonitoring()
@@ -235,7 +316,7 @@ final class AppModel: ObservableObject {
     /// The typing score is not meaningful while the ambient baseline is being
     /// prepared or while the noise gate has paused measurement.
     var isTypingMeasurementUnavailable: Bool {
-        isMeasuringAmbientBaseline || isMeasurementPaused
+        isMeasuringAmbientBaseline || isMeasurementPaused || signalMissing || inputWarning != nil
     }
 
     var ambientStopThresholdDB: Double? { ambientNoiseGate.stopThresholdDB }
@@ -448,8 +529,10 @@ final class AppModel: ObservableObject {
             lastError = "マイクの許可が必要です。"
             return
         }
+        wantsMonitoring = true
+        guard !audioMonitor.isRunning else { return }
         do {
-            try audioMonitor.start()
+            try beginAudio()
             if !monitoringEnabled {
                 reportSamples.removeAll()
             }
@@ -459,7 +542,7 @@ final class AppModel: ObservableObject {
             lastError = nil
             requestNotifications()
         } catch {
-            lastError = error.localizedDescription
+            inputWarning = error.localizedDescription
             monitoringEnabled = false
         }
     }
@@ -471,6 +554,12 @@ final class AppModel: ObservableObject {
     }
 
     func stopMonitoring() {
+        wantsMonitoring = false
+        restartInput?.cancel()
+        signalTimer?.invalidate()
+        signalMissing = false
+        currentScore = 0
+        inputMeter.update(decibels: -100)
         shouldResumeMonitoringAfterWake = false
         wakeRestartWorkItem?.cancel()
         wakeRestartWorkItem = nil
@@ -507,9 +596,13 @@ final class AppModel: ObservableObject {
         let workItem = DispatchWorkItem { [weak self] in
             guard let self, self.shouldResumeMonitoringAfterWake, self.monitoringEnabled else { return }
 
+            self.shouldResumeMonitoringAfterWake = false
+            self.microphones = Microphone.inputs()
+            self.defaultInput = Microphone.defaultDevice
             self.inputPermission = self.keyboardMonitor.permissionState
             self.microphonePermission = self.audioMonitor.permissionState
             guard self.isReadyToMonitor else {
+                self.monitoringEnabled = false
                 self.lastError = "スリープ復帰後に必要な権限を確認できませんでした。"
                 return
             }
@@ -517,12 +610,13 @@ final class AppModel: ObservableObject {
             self.keyboardMonitor.start()
             self.keyboardMonitor.refreshDevices()
             do {
-                try self.audioMonitor.start()
+                try self.beginAudio()
                 self.configureAmbientNoiseGate()
                 self.beginAmbientBaselineMeasurementIfNeeded()
                 self.lastError = nil
             } catch {
-                self.lastError = "スリープ復帰後にマイク監視を再開できませんでした: \(error.localizedDescription)"
+                self.monitoringEnabled = false
+                self.inputWarning = "スリープ復帰後にマイク監視を再開できませんでした: \(error.localizedDescription)"
             }
         }
         wakeRestartWorkItem = workItem
@@ -599,16 +693,17 @@ final class AppModel: ObservableObject {
     }
 
     private func handleKeyDown(_ event: KeystrokeEvent) {
-        guard monitoringEnabled, !isMeasurementPaused else { return }
+        guard monitoringEnabled, audioMonitor.isRunning, !isTypingMeasurementUnavailable else { return }
         // A CGEvent tap cannot identify the originating physical keyboard.
         // Accept its generic event when direct HID enumeration is unavailable.
         guard includedKeyboardIDs.isEmpty || includedKeyboardIDs.contains(event.deviceID) else { return }
 
         // Wait until both the scoring window and the longer interference-check
         // window have arrived in the audio ring buffer.
+        let session = audioMonitor.session
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self] in
             guard let self else { return }
-            guard !self.isMeasurementPaused else { return }
+            guard self.audioMonitor.session == session, self.monitoringEnabled, !self.isTypingMeasurementUnavailable else { return }
             let samples = self.audioMonitor.samples(around: event.timestamp)
             // Use a short window ending before the key event as the local
             // background reference. This gives the chart a per-keystroke
@@ -644,6 +739,7 @@ final class AppModel: ObservableObject {
                 samples: samples,
                 sampleRate: self.audioMonitor.sampleRate
             ) else { return }
+            guard InputSignal.usable(peakDB: features.peakDB) else { return }
             let raw = Scoring.rawScore(features: features)
             let score = Scoring.clamp(raw)
             self.record(
@@ -726,6 +822,16 @@ final class AppModel: ObservableObject {
     }
 
     private func handleMicrophoneLevel(_ db: Double, at timestamp: TimeInterval) {
+        signal.ingest(rmsDB: db, at: timestamp)
+        if needsFreshBaseline && !signal.missing(at: timestamp) {
+            needsFreshBaseline = false
+            signalMissing = false
+            remeasureAmbientBaseline()
+        }
+        if timestamp - lastMeterUpdate >= 0.1 {
+            inputMeter.update(decibels: db)
+            lastMeterUpdate = timestamp
+        }
         microphoneDB = db
         if timestamp - lastMenuBarAudioLevelUpdateTime >= menuBarAudioLevelUpdateInterval {
             lastMenuBarAudioLevelUpdateTime = timestamp
@@ -802,6 +908,7 @@ final class AppModel: ObservableObject {
         let index = Int(floor(Double(sortedLevels.count - 1) * 0.25))
         let baseline = sortedLevels[index]
         ambientBaselineReferenceDB = baseline
+        UserDefaults.standard.set(audioMonitor.activeInput?.id, forKey: "baselineInputUID")
         UserDefaults.standard.set(baseline, forKey: Self.ambientBaselineKey)
         cancelAmbientBaselineMeasurement()
         configureAmbientNoiseGate()
