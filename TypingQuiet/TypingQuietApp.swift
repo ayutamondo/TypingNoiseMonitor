@@ -38,7 +38,7 @@ private struct MenuBarStatusLabel: View {
                     Text("計測不可")
                         .accessibilityLabel("打鍵の計測不可")
                 } else {
-                    Text("\(Int(model.currentScore))")
+                    Text(model.recentSamples.isEmpty ? "—" : "\(Int(model.currentScore))")
                         .monospacedDigit()
                     Text("E\(Int(audioLevel.decibels))")
                         .monospacedDigit()

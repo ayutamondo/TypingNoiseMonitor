@@ -229,9 +229,9 @@ struct SettingsView: View {
         GroupBox("直近10秒の分析") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 28) {
-                    analyticsMetric("平均", Int(model.recentAverage).description)
-                    analyticsMetric("中央値", Int(model.recentMedian).description)
-                    analyticsMetric("Peak", Int(model.recentPeak).description)
+                    analyticsMetric("平均", model.recentSamples.isEmpty ? "—" : Int(model.recentAverage).description)
+                    analyticsMetric("中央値", model.recentSamples.isEmpty ? "—" : Int(model.recentMedian).description)
+                    analyticsMetric("Peak", model.recentSamples.isEmpty ? "—" : Int(model.recentPeak).description)
                     analyticsMetric("Loud", "\(model.recentLoudCount)回")
                     Spacer()
                 }
@@ -245,8 +245,8 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 26) {
                     analyticsMetric("最小", model.todayMinimum.map { Int($0).description } ?? "—")
-                    analyticsMetric("平均", Int(model.todayAverage).description)
-                    analyticsMetric("Peak", Int(model.todayPeak).description)
+                    analyticsMetric("平均", model.todayKeystrokeCount == 0 ? "—" : Int(model.todayAverage).description)
+                    analyticsMetric("Peak", model.todayKeystrokeCount == 0 ? "—" : Int(model.todayPeak).description)
                     analyticsMetric("Loud", "\(model.todayLoudCount)回")
                     analyticsMetric("打鍵数", "\(model.todayKeystrokeCount)")
                     Spacer()
