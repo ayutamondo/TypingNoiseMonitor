@@ -19,6 +19,29 @@ enum Scoring {
         return clamp((rms * 0.45 + peak * 0.35 + transient * 0.20) * 100)
     }
 
+    /// Compare the impact with the preceding room tone. Subtract powers,
+    /// not dB values. Never use a negative residual as a measured key.
+    static func keyScore(features: AudioFeatures, backgroundDB: Double,
+                         impact: AudioFeatures, priorTransientDB: Double) -> Double? {
+        guard backgroundDB.isFinite, priorTransientDB.isFinite,
+              InputSignal.usable(peakDB: impact.peakDB),
+              impact.peakDB < -0.1, impact.peakDB - backgroundDB >= 8,
+              impact.transientDB - priorTransientDB >= 4 else { return nil }
+
+        func residual(_ measured: Double, _ noise: Double) -> Double {
+            let power = pow(10, measured / 10) - pow(10, noise / 10)
+            return 10 * log10(max(1e-12, power))
+        }
+        let corrected = AudioFeatures(
+            rmsDB: residual(features.rmsDB, backgroundDB),
+            peakDB: residual(impact.peakDB, backgroundDB + 6),
+            transientDB: residual(impact.transientDB, priorTransientDB),
+            lowBandShare: features.lowBandShare, midBandShare: features.midBandShare,
+            highBandShare: features.highBandShare, spectralCentroidHz: features.spectralCentroidHz
+        )
+        return rawScore(features: corrected)
+    }
+
     /// Maps an acoustic raw score to a personal 0...100 typing-strength score.
     /// Calibration anchors: quiet≈25, normal≈50, loud≈80.
     static func personalScore(raw: Double, profile: KeyboardProfile?) -> Double {

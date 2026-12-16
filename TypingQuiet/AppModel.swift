@@ -75,21 +75,21 @@ final class AppModel: ObservableObject {
     private var signalTimer: Timer?
     private var lastMeterUpdate: TimeInterval = 0
     private var restartInput: DispatchWorkItem?
-    private var retryAvailable = true
+    private var retriesRemaining = 3
     private var lastBufferTime: TimeInterval = 0
 
     // Setting the input device itself can emit AVAudioEngineConfigurationChange.
     // Recover only from a failed start or a stalled engine, never that notification alone.
-    private func retryInputOnce() {
-        guard retryAvailable, wantsMonitoring, !shouldResumeMonitoringAfterWake else { return }
-        retryAvailable = false
+    private func scheduleInputRetry() {
+        guard retriesRemaining > 0, restartInput == nil, wantsMonitoring, !shouldResumeMonitoringAfterWake else { return }
+        retriesRemaining -= 1
         restartInput?.cancel()
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.wantsMonitoring, !self.shouldResumeMonitoringAfterWake else { return }
             self.refreshInputs(restart: true)
         }
         restartInput = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(3 - retriesRemaining), execute: item)
     }
     private var wantsMonitoring = false
 
@@ -99,7 +99,7 @@ final class AppModel: ObservableObject {
 
     func selectInput(_ uid: String) {
         guard uid != selectedUID else { return }
-        retryAvailable = true
+        retriesRemaining = 3
         selectedUID = uid
         UserDefaults.standard.set(uid, forKey: "inputUID")
         refreshInputs(restart: true)
@@ -150,8 +150,8 @@ final class AppModel: ObservableObject {
                 let now = ProcessInfo.processInfo.systemUptime
                 let missing = self.signal.missing(at: now)
                 if now - self.lastBufferTime >= 3 || !self.audioMonitor.engineRunning {
-                    if self.retryAvailable {
-                        self.retryInputOnce()
+                    if self.retriesRemaining > 0 {
+                        self.scheduleInputRetry()
                     } else if self.restartInput == nil {
                         self.stopMonitoring()
                         self.inputWarning = "入力が停止しました。マイクを確認して再接続してください。"
@@ -567,7 +567,7 @@ final class AppModel: ObservableObject {
         } catch {
             inputWarning = error.localizedDescription
             monitoringEnabled = false
-            if selectedInput != nil { retryInputOnce() }
+            if selectedInput != nil { scheduleInputRetry() }
         }
     }
 
@@ -580,6 +580,7 @@ final class AppModel: ObservableObject {
     func stopMonitoring() {
         wantsMonitoring = false
         restartInput?.cancel()
+        restartInput = nil
         signalTimer?.invalidate()
         signalMissing = false
         currentScore = 0
@@ -712,6 +713,7 @@ final class AppModel: ObservableObject {
     }
 
     func quit() {
+        historyStore.flush()
         statisticsStore.flush()
         NSApplication.shared.terminate(nil)
     }
@@ -763,8 +765,14 @@ final class AppModel: ObservableObject {
                 samples: samples,
                 sampleRate: self.audioMonitor.sampleRate
             ) else { return }
-            guard InputSignal.usable(peakDB: features.peakDB) else { return }
-            let raw = Scoring.rawScore(features: features)
+            // Exclude unrelated beats later in the 200 ms analysis window.
+            let impactSamples = self.audioMonitor.samples(around: event.timestamp, before: 0.03, after: 0.065)
+            let rate = self.audioMonitor.sampleRate
+            guard let ambientDB,
+                  let prior = AudioFeatureExtractor.backgroundTransientDB(samples: ambientSamples, sampleRate: rate),
+                  let impact = AudioFeatureExtractor.extract(samples: impactSamples, sampleRate: rate, includeSpectrum: false),
+                  let raw = Scoring.keyScore(features: features, backgroundDB: ambientDB, impact: impact,
+                                             priorTransientDB: prior) else { return }
             let score = Scoring.clamp(raw)
             self.record(
                 score: score,
@@ -933,7 +941,7 @@ final class AppModel: ObservableObject {
         let index = Int(floor(Double(sortedLevels.count - 1) * 0.25))
         let baseline = sortedLevels[index]
         ambientBaselineReferenceDB = baseline
-        retryAvailable = true
+        retriesRemaining = 3
         UserDefaults.standard.set(audioMonitor.activeInput?.id, forKey: "baselineInputUID")
         UserDefaults.standard.set(baseline, forKey: Self.ambientBaselineKey)
         cancelAmbientBaselineMeasurement()

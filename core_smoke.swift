@@ -111,10 +111,11 @@ struct CoreSmoke {
         let stopOffset = AmbientNoisePolicy.stopOffsetDB(forLoudScore: loudScore)
         let stopThreshold = baseline + stopOffset
         precondition(abs(stopLevel - 69) < 0.001)
-        precondition(abs(AmbientNoisePolicy.displayLevel(
-            ambientDB: stopThreshold,
-            baselineDB: baseline
-        ) - stopLevel) < 0.001)
+        precondition(AmbientNoisePolicy.displayLevel(ambientDB: -98) == 0)
+        precondition(abs(AmbientNoisePolicy.displayLevel(ambientDB: -48.89) - 26.22) < 0.001)
+        precondition(AmbientNoisePolicy.displayLevel(ambientDB: -37) == 50)
+        precondition(AmbientNoisePolicy.displayLevel(ambientDB: -5) == 100)
+        precondition(AmbientNoisePolicy.displayLevel(ambientDB: .nan) == 0)
         precondition(AmbientNoisePolicy.permitsMeasurement(
             ambientDB: stopThreshold - 0.001,
             stopThresholdDB: stopThreshold
@@ -172,6 +173,45 @@ struct CoreSmoke {
         precondition(recordedLoudAmbientLevels.count == 29)
         precondition(rejectedRegressionSamples.count == 14)
 
+        // Room changes while monitoring: quiet -> sustained music -> quiet.
+        let room = AmbientNoiseGate()
+        room.configure(baselineDB: -68, stopOffsetDB: 20)
+        for i in 0..<240 {
+            let noise = i < 60 || i >= 160 ? -68.0 : -39.0 + 2 * sin(Double(i))
+            room.ingest(levelDB: noise, at: Double(i) / 10)
+            if i == 90 { precondition(room.isPaused) }
+            if i == 159 { precondition(!room.isPaused && room.permitsMeasurement(ambientDB: -39)) }
+        }
+        precondition(abs((room.baselineDB ?? 0) + 68) < 1)
+        for i in 240..<340 { room.ingest(levelDB: -8, at: Double(i) / 10) }
+        precondition(room.isPaused)
+
+        // Identical synthetic key impact in a quiet room and under a chord.
+        func scenario(_ amplitude: Double, withKey: Bool) -> Double? {
+            let rate = 48000.0
+            var sound = [Float]()
+            for i in 0..<19200 {
+                let t = Double(i) / rate
+                let music = sin(2 * .pi * 220 * t) + 0.6 * sin(2 * .pi * 660 * t)
+                let dt = t - 0.2
+                let key = withKey && dt >= 0 ? 0.16 * exp(-dt * 120) * sin(2 * .pi * 3600 * dt) : 0
+                sound.append(Float(amplitude * music + key))
+            }
+            let bg = Array(sound[0..<5760])
+            let impact = Array(sound[8160..<12720])
+            let full = Array(sound[8160..<17760])
+            let base = AudioFeatureExtractor.sustainedBackgroundDB(samples: bg, sampleRate: rate)!
+            let prior = AudioFeatureExtractor.backgroundTransientDB(samples: bg, sampleRate: rate)!
+            return Scoring.keyScore(features: AudioFeatureExtractor.extract(samples: full, sampleRate: rate)!,
+                                    backgroundDB: base,
+                                    impact: AudioFeatureExtractor.extract(samples: impact, sampleRate: rate)!,
+                                    priorTransientDB: prior)
+        }
+        let quietKey = scenario(0.0005, withKey: true)!
+        let musicKey = scenario(0.02, withKey: true)!
+        precondition(abs(quietKey - musicKey) < 5)
+        precondition(scenario(0.02, withKey: false) == nil)
+        print("Quiet / music:", quietKey, musicKey)
         print("Core smoke tests passed. raw=\(String(format: "%.1f", raw))")
     }
 }

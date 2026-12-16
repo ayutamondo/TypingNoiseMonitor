@@ -16,7 +16,7 @@ plutil -replace CFBundleExecutable -string TypingNoiseMonitor "$p"
 plutil -replace CFBundleName -string "TypingNoiseMonitor Local" "$p"
 plutil -replace CFBundleIdentifier -string org.typingnoisemonitor.TypingQuiet.local "$p"
 plutil -replace CFBundleShortVersionString -string 2.2.3 "$p"
-plutil -replace CFBundleVersion -string 68 "$p"
+plutil -replace CFBundleVersion -string 69 "$p"
 plutil -replace LSMinimumSystemVersion -string 13.0 "$p"
 plutil -insert CFBundleIconFile -string AppIcon "$p"
 for size in 16 32 128 256 512; do
