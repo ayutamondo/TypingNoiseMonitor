@@ -74,7 +74,7 @@ enum AudioFeatureExtractor {
         return frameLevels[index]
     }
 
-    /// Robust level of fast changes in the music immediately before a key.
+    /// Robust level of fast changes in ambient sound immediately before a key.
     /// The median ignores isolated transients left by the preceding key.
     static func backgroundTransientDB(samples: [Float], sampleRate: Double) -> Double? {
         let count = max(8, Int(sampleRate * 0.010))

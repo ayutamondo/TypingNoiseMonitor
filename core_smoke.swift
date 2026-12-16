@@ -173,7 +173,7 @@ struct CoreSmoke {
         precondition(recordedLoudAmbientLevels.count == 29)
         precondition(rejectedRegressionSamples.count == 14)
 
-        // Room changes while monitoring: quiet -> sustained music -> quiet.
+        // Room changes while monitoring: quiet -> steady ambient sound -> quiet.
         let room = AmbientNoiseGate()
         room.configure(baselineDB: -68, stopOffsetDB: 20)
         for i in 0..<240 {
@@ -192,10 +192,10 @@ struct CoreSmoke {
             var sound = [Float]()
             for i in 0..<19200 {
                 let t = Double(i) / rate
-                let music = sin(2 * .pi * 220 * t) + 0.6 * sin(2 * .pi * 660 * t)
+                let ambientSound = sin(2 * .pi * 220 * t) + 0.6 * sin(2 * .pi * 660 * t)
                 let dt = t - 0.2
                 let key = withKey && dt >= 0 ? 0.16 * exp(-dt * 120) * sin(2 * .pi * 3600 * dt) : 0
-                sound.append(Float(amplitude * music + key))
+                sound.append(Float(amplitude * ambientSound + key))
             }
             let bg = Array(sound[0..<5760])
             let impact = Array(sound[8160..<12720])
@@ -208,10 +208,10 @@ struct CoreSmoke {
                                     priorTransientDB: prior)
         }
         let quietKey = scenario(0.0005, withKey: true)!
-        let musicKey = scenario(0.02, withKey: true)!
-        precondition(abs(quietKey - musicKey) < 5)
+        let ambientKey = scenario(0.02, withKey: true)!
+        precondition(abs(quietKey - ambientKey) < 5)
         precondition(scenario(0.02, withKey: false) == nil)
-        print("Quiet / music:", quietKey, musicKey)
+        print("Quiet / ambient sound:", quietKey, ambientKey)
         print("Core smoke tests passed. raw=\(String(format: "%.1f", raw))")
     }
 }
