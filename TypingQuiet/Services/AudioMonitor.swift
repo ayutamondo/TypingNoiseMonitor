@@ -112,14 +112,22 @@ final class AudioMonitor {
         let engine = AVAudioEngine()
         let input = engine.inputNode
         // Bind only this engine's input AudioUnit. Never change the system default.
-        var device = microphone.device
+        var device = AudioDeviceID(0)
         var size = UInt32(MemoryLayout.size(ofValue: device))
         guard let unit = input.audioUnit,
-              AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
-                                   kAudioUnitScope_Global, 0, &device, size) == noErr else {
+              AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                                   kAudioUnitScope_Global, 0, &device, &size) == noErr else {
             throw NSError(domain: "TypingQuiet.Audio", code: 3, userInfo: [NSLocalizedDescriptionKey: "選択した入力に切り替えられません。"])
         }
-        let format = input.outputFormat(forBus: 0)
+        if device != microphone.device {
+            device = microphone.device
+            guard AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                                       kAudioUnitScope_Global, 0, &device, size) == noErr else {
+                throw NSError(domain: "TypingQuiet.Audio", code: 3, userInfo: [NSLocalizedDescriptionKey: "選択した入力に切り替えられません。"])
+            }
+        }
+        // The output bus can still reflect the playback device's sample rate.
+        let format = input.inputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw NSError(domain: "TypingQuiet.Audio", code: 2, userInfo: [NSLocalizedDescriptionKey: "No usable microphone input format."])
         }

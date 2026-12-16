@@ -83,9 +83,9 @@ final class AppModel: ObservableObject {
     private func scheduleInputRetry() {
         guard retriesRemaining > 0, restartInput == nil, wantsMonitoring, !shouldResumeMonitoringAfterWake else { return }
         retriesRemaining -= 1
-        restartInput?.cancel()
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.wantsMonitoring, !self.shouldResumeMonitoringAfterWake else { return }
+            self.restartInput = nil
             self.refreshInputs(restart: true)
         }
         restartInput = item
@@ -123,7 +123,7 @@ final class AppModel: ObservableObject {
             if wasRunning { notifications.inputDisconnected() }
             return
         }
-        if resume { startMonitoring() }
+        if resume { startMonitoring(resetRetries: false) }
     }
 
     private func beginAudio() throws {
@@ -542,7 +542,8 @@ final class AppModel: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
-    func startMonitoring() {
+    func startMonitoring(resetRetries: Bool = true) {
+        if resetRetries { retriesRemaining = 3 }
         refreshPermissionStates()
         guard inputPermission == .granted else {
             lastError = "入力監視の許可が必要です。"
