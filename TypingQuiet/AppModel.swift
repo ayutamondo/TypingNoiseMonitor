@@ -75,6 +75,22 @@ final class AppModel: ObservableObject {
     private var signalTimer: Timer?
     private var lastMeterUpdate: TimeInterval = 0
     private var restartInput: DispatchWorkItem?
+    private var retryAvailable = true
+    private var lastBufferTime: TimeInterval = 0
+
+    // Setting the input device itself can emit AVAudioEngineConfigurationChange.
+    // Recover only from a failed start or a stalled engine, never that notification alone.
+    private func retryInputOnce() {
+        guard retryAvailable, wantsMonitoring, !shouldResumeMonitoringAfterWake else { return }
+        retryAvailable = false
+        restartInput?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.wantsMonitoring, !self.shouldResumeMonitoringAfterWake else { return }
+            self.refreshInputs(restart: true)
+        }
+        restartInput = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: item)
+    }
     private var wantsMonitoring = false
 
     var selectedInput: Microphone? {
@@ -83,6 +99,7 @@ final class AppModel: ObservableObject {
 
     func selectInput(_ uid: String) {
         guard uid != selectedUID else { return }
+        retryAvailable = true
         selectedUID = uid
         UserDefaults.standard.set(uid, forKey: "inputUID")
         refreshInputs(restart: true)
@@ -114,6 +131,8 @@ final class AppModel: ObservableObject {
             throw NSError(domain: "TypingQuiet.Audio", code: 5, userInfo: [
                 NSLocalizedDescriptionKey: "選択したマイクが見つかりません。入力を選び直してください。"])
         }
+        restartInput?.cancel()
+        restartInput = nil
         try audioMonitor.start(input: mic)
         inputWarning = nil
         if UserDefaults.standard.string(forKey: "baselineInputUID") != mic.id {
@@ -121,13 +140,24 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.removeObject(forKey: Self.ambientBaselineKey)
         }
         needsFreshBaseline = false
-        signal.start(at: ProcessInfo.processInfo.systemUptime)
+        lastBufferTime = ProcessInfo.processInfo.systemUptime
+        signal.start(at: lastBufferTime)
         signalMissing = false
         signalTimer?.invalidate()
         signalTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.audioMonitor.isRunning else { return }
-                let missing = self.signal.missing(at: ProcessInfo.processInfo.systemUptime)
+                let now = ProcessInfo.processInfo.systemUptime
+                let missing = self.signal.missing(at: now)
+                if now - self.lastBufferTime >= 3 || !self.audioMonitor.engineRunning {
+                    if self.retryAvailable {
+                        self.retryInputOnce()
+                    } else if self.restartInput == nil {
+                        self.stopMonitoring()
+                        self.inputWarning = "入力が停止しました。マイクを確認して再接続してください。"
+                    }
+                    return
+                }
                 if missing && !self.signalMissing {
                     self.needsFreshBaseline = true
                     self.cancelAmbientBaselineMeasurement()
@@ -275,13 +305,6 @@ final class AppModel: ObservableObject {
         }
 
         Microphone.observeChanges { [weak self] in self?.refreshInputs(restart: false) }
-        audioMonitor.onConfigurationChange = { [weak self] in
-            guard let self else { return }
-            self.restartInput?.cancel()
-            let item = DispatchWorkItem { [weak self] in self?.refreshInputs(restart: true) }
-            self.restartInput = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: item)
-        }
         keyboardMonitor.start()
         if inputPermission == .granted && microphonePermission == .granted {
             startMonitoring()
@@ -544,6 +567,7 @@ final class AppModel: ObservableObject {
         } catch {
             inputWarning = error.localizedDescription
             monitoringEnabled = false
+            if selectedInput != nil { retryInputOnce() }
         }
     }
 
@@ -822,6 +846,7 @@ final class AppModel: ObservableObject {
     }
 
     private func handleMicrophoneLevel(_ db: Double, at timestamp: TimeInterval) {
+        lastBufferTime = timestamp
         signal.ingest(rmsDB: db, at: timestamp)
         if needsFreshBaseline && !signal.missing(at: timestamp) {
             needsFreshBaseline = false
@@ -908,6 +933,7 @@ final class AppModel: ObservableObject {
         let index = Int(floor(Double(sortedLevels.count - 1) * 0.25))
         let baseline = sortedLevels[index]
         ambientBaselineReferenceDB = baseline
+        retryAvailable = true
         UserDefaults.standard.set(audioMonitor.activeInput?.id, forKey: "baselineInputUID")
         UserDefaults.standard.set(baseline, forKey: Self.ambientBaselineKey)
         cancelAmbientBaselineMeasurement()

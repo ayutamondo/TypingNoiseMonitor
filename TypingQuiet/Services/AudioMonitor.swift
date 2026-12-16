@@ -71,8 +71,7 @@ final class AudioMonitor {
     private var engine: AVAudioEngine?
     private(set) var session = UUID()
     private(set) var activeInput: Microphone?
-    private var configurationObserver: NSObjectProtocol?
-    var onConfigurationChange: (() -> Void)?
+    var engineRunning: Bool { engine?.isRunning == true }
     private let lock = NSLock()
     private var chunks: [Chunk] = []
     private let historySeconds: TimeInterval = 1.2
@@ -144,12 +143,6 @@ final class AudioMonitor {
             }
             activeInput = microphone
             isRunning = true
-            configurationObserver = NotificationCenter.default.addObserver(
-                forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
-            ) { [weak self] _ in
-                guard let self, self.session == token else { return }
-                self.onConfigurationChange?()
-            }
         } catch {
             stop()
             throw error
@@ -158,8 +151,6 @@ final class AudioMonitor {
 
     func stop() {
         guard let engine else { return }
-        if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
-        configurationObserver = nil
         activeInput = nil
         self.engine = nil
         engine.inputNode.removeTap(onBus: 0)

@@ -68,7 +68,20 @@ struct SettingsView: View {
         case .dashboard:
             settingsScroll {
                 header
-                InputControls()
+                if let warning = model.inputWarning ?? (model.signalMissing ? "音声入力が小さすぎるため計測を休止しています。" : nil) {
+                    HStack {
+                        Label(warning, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("権限・一般を開く") { selectedTab = .permissions }
+                    }
+                } else if model.isMeasuringAmbientBaseline {
+                    Text("環境音を測定中です。約3秒間、静かにしてください。")
+                        .foregroundStyle(.secondary)
+                } else if model.isMeasurementPaused {
+                    Text("周囲の音が大きいため、計測を休止しています。")
+                        .foregroundStyle(.secondary)
+                }
                 Picker("履歴の表示", selection: $selectedHistoryTab) {
                     ForEach(HistoryTab.allCases, id: \.self) { tab in
                         Text(tab.rawValue).tag(tab)
