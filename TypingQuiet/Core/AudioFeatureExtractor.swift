@@ -74,6 +74,22 @@ enum AudioFeatureExtractor {
         return frameLevels[index]
     }
 
+    /// Robust level of fast changes in the music immediately before a key.
+    /// The median ignores isolated transients left by the preceding key.
+    static func backgroundTransientDB(samples: [Float], sampleRate: Double) -> Double? {
+        let count = max(8, Int(sampleRate * 0.010))
+        guard samples.count >= count * 3 else { return nil }
+        var values: [Double] = []
+        for start in stride(from: 0, through: samples.count - count, by: count) {
+            var peak = 0.0
+            for i in (start + 1)..<(start + count) {
+                peak = max(peak, abs(Double(samples[i] - samples[i - 1])))
+            }
+            values.append(dbFS(peak))
+        }
+        return Scoring.median(values)
+    }
+
     /// Detects sound that remains continuously loud after the short impact of
     /// a key press. Repeated keys normally leave quiet frames between impacts;
     /// coughs, sneezes, and similar interference tend to keep many adjacent

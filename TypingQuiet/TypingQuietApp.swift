@@ -33,12 +33,12 @@ private struct MenuBarStatusLabel: View {
 #else
         HStack(spacing: 3) {
             Image(systemName: "keyboard")
-            if model.monitoringEnabled {
+            if model.monitoringEnabled || model.inputWarning != nil {
                 if model.isTypingMeasurementUnavailable {
                     Text("計測不可")
                         .accessibilityLabel("打鍵の計測不可")
                 } else {
-                    Text("\(Int(model.currentScore))")
+                    Text(model.recentSamples.isEmpty ? "—" : "\(Int(model.currentScore))")
                         .monospacedDigit()
                     Text("E\(Int(audioLevel.decibels))")
                         .monospacedDigit()

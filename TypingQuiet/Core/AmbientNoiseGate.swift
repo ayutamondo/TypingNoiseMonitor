@@ -13,10 +13,11 @@ enum AmbientNoisePolicy {
         return minimumStopOffsetDB + stopLevel(forLoudScore: loudScore) / 100 * range
     }
 
-    static func displayLevel(ambientDB: Double, baselineDB: Double) -> Double {
-        let range = maximumStopOffsetDB - minimumStopOffsetDB
-        let level = (ambientDB - baselineDB - minimumStopOffsetDB) / range * 100
-        return min(100, max(0, level))
+    // Use the same fixed dBFS scale as the RMS term of the typing score.
+    // A recording must look the same after recalibration or a microphone change.
+    static func displayLevel(ambientDB: Double) -> Double {
+        guard ambientDB.isFinite else { return 0 }
+        return 100 * Scoring.normalized(ambientDB, from: -62, to: -12)
     }
 
     static func permitsMeasurement(ambientDB: Double?, stopThresholdDB: Double?) -> Bool {
@@ -26,9 +27,8 @@ enum AmbientNoisePolicy {
     }
 }
 
-/// Stops measurement only when the microphone has been continuously noisier
-/// than the quiet-room baseline. This is deliberately independent from the
-/// typing-strength score: a noisy room makes a measurement unknown, not Quiet.
+/// Adapt to sustained room noise, but pause for overwhelming input or
+/// sudden changes until the local background is usable again.
 final class AmbientNoiseGate {
     private(set) var baselineDB: Double?
     private(set) var isPaused = false
@@ -36,12 +36,14 @@ final class AmbientNoiseGate {
     private var quietSince: TimeInterval?
 
     private var enterOffsetDB = 12.0
-    private let exitOffsetDB = 7.0
+    private var observations: [(time: TimeInterval, db: Double)] = []
+    private var lastAdaptation: TimeInterval?
+    private var exitOffsetDB: Double { min(7, enterOffsetDB - 1) }
     private let enterDuration: TimeInterval = 1.5
     private let exitDuration: TimeInterval = 3.0
 
     var stopThresholdDB: Double? {
-        baselineDB.map { $0 + enterOffsetDB }
+        baselineDB.map { min(-12, $0 + enterOffsetDB) }
     }
 
     func permitsMeasurement(ambientDB: Double?) -> Bool {
@@ -65,10 +67,12 @@ final class AmbientNoiseGate {
     /// Returns true only when the paused/running state changed.
     @discardableResult
     func ingest(levelDB: Double, at timestamp: TimeInterval) -> Bool {
-        guard let baselineDB else { return false }
+        guard baselineDB != nil, levelDB.isFinite, timestamp.isFinite else { return false }
+        updateBackground(levelDB: levelDB, at: timestamp)
+        guard let baselineDB, let stopThresholdDB else { return false }
 
         if !isPaused {
-            if levelDB >= baselineDB + enterOffsetDB {
+            if levelDB >= stopThresholdDB {
                 noisySince = noisySince ?? timestamp
                 if timestamp - (noisySince ?? timestamp) >= enterDuration {
                     isPaused = true
@@ -79,7 +83,7 @@ final class AmbientNoiseGate {
             } else {
                 noisySince = nil
             }
-        } else if levelDB <= baselineDB + exitOffsetDB {
+        } else if levelDB <= min(-15, baselineDB + exitOffsetDB) {
             quietSince = quietSince ?? timestamp
             if timestamp - (quietSince ?? timestamp) >= exitDuration {
                 isPaused = false
@@ -93,7 +97,25 @@ final class AmbientNoiseGate {
         return false
     }
 
+    // Keep only level measurements, never audio. Take a lower quartile over
+    // six seconds so a passing voice or a burst of keys cannot set the floor.
+    private func updateBackground(levelDB: Double, at time: TimeInterval) {
+        if let last = observations.last, time - last.time < 0.075 { return }
+        observations.removeAll { time - $0.time > 6 }
+        guard levelDB > -85 else { return }
+        observations.append((time, levelDB))
+        guard observations.count >= 20, let first = observations.first, time - first.time >= 4,
+              time - (lastAdaptation ?? -10) >= 0.5 else { return }
+        lastAdaptation = time
+        let sorted = observations.map { $0.db }.sorted()
+        let floor = sorted[(sorted.count - 1) / 4]
+        // Do not adapt to an overloaded or near-silent input.
+        baselineDB = min(-24, max(-78, floor))
+    }
+
     private func resetState() {
+        observations.removeAll(keepingCapacity: true)
+        lastAdaptation = nil
         isPaused = false
         noisySince = nil
         quietSince = nil

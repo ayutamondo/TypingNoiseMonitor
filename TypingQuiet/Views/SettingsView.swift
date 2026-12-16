@@ -68,6 +68,20 @@ struct SettingsView: View {
         case .dashboard:
             settingsScroll {
                 header
+                if let warning = model.inputWarning ?? (model.signalMissing ? "音声入力が小さすぎるため計測を休止しています。" : nil) {
+                    HStack {
+                        Label(warning, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("権限・一般を開く") { selectedTab = .permissions }
+                    }
+                } else if model.isMeasuringAmbientBaseline {
+                    Text("環境音を測定中です。約3秒間、静かにしてください。")
+                        .foregroundStyle(.secondary)
+                } else if model.isMeasurementPaused {
+                    Text("周囲の音が大きいため計測を一時停止中です。環境音が安定すると自動で再開します。")
+                        .foregroundStyle(.secondary)
+                }
                 Picker("履歴の表示", selection: $selectedHistoryTab) {
                     ForEach(HistoryTab.allCases, id: \.self) { tab in
                         Text(tab.rawValue).tag(tab)
@@ -95,6 +109,7 @@ struct SettingsView: View {
         case .permissions:
             settingsScroll {
                 permissions
+                GroupBox("音声入力") { InputControls().padding(8) }
                 general
                 privacy
                 Button("アプリを終了") {
@@ -227,9 +242,9 @@ struct SettingsView: View {
         GroupBox("直近10秒の分析") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 28) {
-                    analyticsMetric("平均", Int(model.recentAverage).description)
-                    analyticsMetric("中央値", Int(model.recentMedian).description)
-                    analyticsMetric("Peak", Int(model.recentPeak).description)
+                    analyticsMetric("平均", model.recentSamples.isEmpty ? "—" : Int(model.recentAverage).description)
+                    analyticsMetric("中央値", model.recentSamples.isEmpty ? "—" : Int(model.recentMedian).description)
+                    analyticsMetric("Peak", model.recentSamples.isEmpty ? "—" : Int(model.recentPeak).description)
                     analyticsMetric("Loud", "\(model.recentLoudCount)回")
                     Spacer()
                 }
@@ -243,8 +258,8 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 26) {
                     analyticsMetric("最小", model.todayMinimum.map { Int($0).description } ?? "—")
-                    analyticsMetric("平均", Int(model.todayAverage).description)
-                    analyticsMetric("Peak", Int(model.todayPeak).description)
+                    analyticsMetric("平均", model.todayKeystrokeCount == 0 ? "—" : Int(model.todayAverage).description)
+                    analyticsMetric("Peak", model.todayKeystrokeCount == 0 ? "—" : Int(model.todayPeak).description)
                     analyticsMetric("Loud", "\(model.todayLoudCount)回")
                     analyticsMetric("打鍵数", "\(model.todayKeystrokeCount)")
                     Spacer()
@@ -266,8 +281,7 @@ struct SettingsView: View {
                 } else {
                     KeystrokeChart(
                         samples: model.chartSamples,
-                        loudScore: model.alertConfiguration.loudScore,
-                        ambientBaselineDB: model.ambientBaselineDB
+                        loudScore: model.alertConfiguration.loudScore
                     )
                 }
             }
@@ -427,7 +441,6 @@ struct SettingsView: View {
                     KeystrokeChart(
                         samples: selectedHistorySamples,
                         loudScore: model.alertConfiguration.loudScore,
-                        ambientBaselineDB: model.ambientBaselineDB,
                         isLive: false
                     )
                     .id(selectedHistoryDate)
@@ -612,7 +625,6 @@ private struct GraphBucket: Identifiable {
 private struct KeystrokeChart: View {
     let samples: [TypingSample]
     let loudScore: Double
-    let ambientBaselineDB: Double?
     var isLive = true
     @State private var followsLatest = true
 
@@ -627,7 +639,6 @@ private struct KeystrokeChart: View {
                     VirtualizedKeystrokePlot(
                         samples: samples,
                         loudScore: loudScore,
-                        ambientBaselineDB: ambientBaselineDB,
                         isLive: isLive,
                         followsLatest: $followsLatest
                     )
@@ -639,6 +650,8 @@ private struct KeystrokeChart: View {
 
     private var chartHeader: some View {
         HStack(spacing: 12) {
+            legend("環境音", .gray)
+                .help("打鍵直前の環境音。−62〜−12 dBFSを0〜100に換算。赤線は打鍵の判定用です。")
             legend("通常打鍵", .blue)
             legend("Loud判定", .red)
             Spacer()
@@ -816,7 +829,6 @@ private final class KeystrokeScrollView: NSScrollView {
 private struct VirtualizedKeystrokePlot: NSViewRepresentable {
     let samples: [TypingSample]
     let loudScore: Double
-    let ambientBaselineDB: Double?
     let isLive: Bool
     @Binding var followsLatest: Bool
 
@@ -852,8 +864,7 @@ private struct VirtualizedKeystrokePlot: NSViewRepresentable {
         let dataChanged = coordinator.cache.update(with: samples)
         coordinator.documentView?.update(
             dataChanged: dataChanged,
-            loudScore: loudScore,
-            ambientBaselineDB: ambientBaselineDB
+            loudScore: loudScore
         )
         coordinator.resizeDocument(toAtLeast: scrollView.contentSize.width)
 
@@ -948,7 +959,6 @@ private final class KeystrokeTimelineDocumentView: NSView {
     var cache = SoundBucketCache()
     private var placements: [Placement] = []
     private var loudScore: Double = 70
-    private var ambientBaselineDB: Double?
     private(set) var contentWidth: CGFloat = 1
 
     override var isFlipped: Bool { true }
@@ -956,11 +966,10 @@ private final class KeystrokeTimelineDocumentView: NSView {
 
     private var cacheGeneration: Int?
 
-    func update(dataChanged: Bool, loudScore: Double, ambientBaselineDB: Double?) {
-        let styleChanged = self.loudScore != loudScore || self.ambientBaselineDB != ambientBaselineDB
+    func update(dataChanged: Bool, loudScore: Double) {
+        let styleChanged = self.loudScore != loudScore
         guard dataChanged || styleChanged else { return }
         self.loudScore = loudScore
-        self.ambientBaselineDB = ambientBaselineDB
         if dataChanged {
             let canExtend = cacheGeneration == cache.generation
                 && placements.count <= cache.buckets.count
@@ -1084,13 +1093,8 @@ private final class KeystrokeTimelineDocumentView: NSView {
         let hasAmbient = bucket.ambient != nil
         let ambientX = hasAmbient ? placement.barStart + 0.5 : placement.barStart + 3
         if let ambient = bucket.ambient {
-            let fraction: CGFloat = if let baseline = ambientBaselineDB {
-                CGFloat(AmbientNoisePolicy.displayLevel(
-                    ambientDB: ambient,
-                    baselineDB: baseline
-                ) / 100)
-            } else { 0.25 }
-            drawBar(x: ambientX, fraction: fraction, color: NSColor.systemGray.withAlphaComponent(0.5))
+            let fraction = CGFloat(AmbientNoisePolicy.displayLevel(ambientDB: ambient) / 100)
+            drawBar(x: ambientX, fraction: fraction, color: NSColor.systemGray.withAlphaComponent(0.82))
         }
 
         let typingX = hasAmbient ? placement.barStart + 5.5 : placement.barStart + 3

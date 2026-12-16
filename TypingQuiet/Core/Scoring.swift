@@ -19,6 +19,29 @@ enum Scoring {
         return clamp((rms * 0.45 + peak * 0.35 + transient * 0.20) * 100)
     }
 
+    /// Compare the impact with the preceding room tone. Subtract powers,
+    /// not dB values. Never use a negative residual as a measured key.
+    static func keyScore(features: AudioFeatures, backgroundDB: Double,
+                         impact: AudioFeatures, priorTransientDB: Double) -> Double? {
+        guard backgroundDB.isFinite, priorTransientDB.isFinite,
+              InputSignal.usable(peakDB: impact.peakDB),
+              impact.peakDB < -0.1, impact.peakDB - backgroundDB >= 8,
+              impact.transientDB - priorTransientDB >= 4 else { return nil }
+
+        func residual(_ measured: Double, _ noise: Double) -> Double {
+            let power = pow(10, measured / 10) - pow(10, noise / 10)
+            return 10 * log10(max(1e-12, power))
+        }
+        let corrected = AudioFeatures(
+            rmsDB: residual(features.rmsDB, backgroundDB),
+            peakDB: residual(impact.peakDB, backgroundDB + 6),
+            transientDB: residual(impact.transientDB, priorTransientDB),
+            lowBandShare: features.lowBandShare, midBandShare: features.midBandShare,
+            highBandShare: features.highBandShare, spectralCentroidHz: features.spectralCentroidHz
+        )
+        return rawScore(features: corrected)
+    }
+
     /// Maps an acoustic raw score to a personal 0...100 typing-strength score.
     /// Calibration anchors: quiet≈25, normal≈50, loud≈80.
     static func personalScore(raw: Double, profile: KeyboardProfile?) -> Double {
@@ -58,4 +81,30 @@ enum Scoring {
         return sorted[mid]
     }
 
+}
+
+/// Independent of the score: a genuine, quiet keystroke can still score zero.
+struct InputSignal {
+    private var started: TimeInterval?
+    private var lastSignal: TimeInterval?
+    private var lastBuffer: TimeInterval?
+
+    mutating func start(at time: TimeInterval) {
+        self = InputSignal()
+        started = time
+    }
+
+    mutating func ingest(rmsDB: Double, at time: TimeInterval) {
+        lastBuffer = time
+        if rmsDB.isFinite && rmsDB > -85 { lastSignal = time }
+    }
+
+    func missing(at time: TimeInterval) -> Bool {
+        guard let started else { return false }
+        return time - (lastSignal ?? started) >= 3 || time - (lastBuffer ?? started) >= 3
+    }
+
+    static func usable(peakDB: Double) -> Bool {
+        peakDB.isFinite && peakDB > -80
+    }
 }

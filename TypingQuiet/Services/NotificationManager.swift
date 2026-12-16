@@ -8,6 +8,14 @@ final class NotificationManager {
     private var alertPanel: NSPanel?
     private var toastGeneration = UUID()
 
+    func inputDisconnected() {
+        let content = UNMutableNotificationContent()
+        content.title = "マイクが切断されました"
+        content.body = "打鍵音の計測を停止しました。「権限・一般」で入力を確認してください。"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: "input-disconnected", content: content, trigger: nil))
+    }
+
     func requestAuthorization() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
     }
