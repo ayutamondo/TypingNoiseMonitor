@@ -107,7 +107,7 @@ private struct LoudTypingToast: View {
                     .foregroundStyle(.orange)
                 Text(message)
                     .font(.title3.weight(.bold))
-                Text("直近10分にしきい値を超える音量を\(count)回検出しました")
+                Text("直近10分間で基準以上の打鍵を\(count)回検出しました")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text("基準: \(threshold) 以上")

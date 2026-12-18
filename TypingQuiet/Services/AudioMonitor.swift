@@ -97,7 +97,6 @@ final class AudioMonitor {
             NSApplication.shared.activate(ignoringOtherApps: true)
 
             AVCaptureDevice.requestAccess(for: .audio) { granted in
-                print("TypingQuiet microphone permission result: \(granted)")
                 DispatchQueue.main.async { completion(granted) }
             }
         }

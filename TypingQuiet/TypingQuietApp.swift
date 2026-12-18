@@ -26,11 +26,6 @@ private struct MenuBarStatusLabel: View {
     @ObservedObject var audioLevel: MenuBarAudioLevel
 
     var body: some View {
-#if DEBUG
-        Text(debugStatusText)
-            .font(.caption2.bold())
-            .monospacedDigit()
-#else
         HStack(spacing: 3) {
             Image(systemName: "keyboard")
             if model.monitoringEnabled || model.inputWarning != nil {
@@ -50,16 +45,5 @@ private struct MenuBarStatusLabel: View {
                 }
             }
         }
-#endif
     }
-
-#if DEBUG
-    private var debugStatusText: String {
-        guard model.monitoringEnabled else { return "DEBUG --/--" }
-        if model.isTypingMeasurementUnavailable {
-            return "DEBUG 計測不可/\(Int(audioLevel.decibels))"
-        }
-        return "DEBUG \(Int(model.currentScore))/\(Int(audioLevel.decibels))"
-    }
-#endif
 }

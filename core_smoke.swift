@@ -2,6 +2,7 @@ import Foundation
 
 @main
 struct CoreSmoke {
+    @MainActor
     static func main() {
         var signal = InputSignal()
         signal.start(at: 0)
@@ -24,21 +25,27 @@ struct CoreSmoke {
         let raw = Scoring.rawScore(features: features)
         precondition(raw > 0 && raw < 100)
 
-        let profile = KeyboardProfile(
-            deviceID: "test",
-            displayName: "Test Keyboard",
-            quietMedian: 25,
-            normalMedian: 45,
-            loudMedian: 70,
-            ambientBaselineDB: -55,
-            updatedAt: Date()
-        )
-        let quiet = Scoring.personalScore(raw: 25, profile: profile)
-        let normal = Scoring.personalScore(raw: 45, profile: profile)
-        let loud = Scoring.personalScore(raw: 70, profile: profile)
-        precondition(abs(quiet - 25) < 0.001)
-        precondition(abs(normal - 50) < 0.001)
-        precondition(abs(loud - 80) < 0.001)
+        let engine = AlertEngine()
+        let config = AlertConfiguration()
+        let first = engine.ingest(score: 70, at: 0, configuration: config)
+        precondition(first.loudCount == 1)
+        engine.reset()
+        let afterReset = engine.ingest(score: 40, at: 1, configuration: config)
+        precondition(afterReset.sampleCount == 1 && afterReset.loudCount == 0)
+
+        var counts: [Int] = []
+        let events = LoudEventCounter(window: 0.1) { counts.append($0) }
+        precondition(events.record() == 1)
+        precondition(events.record() == 2)
+        events.reset()
+        precondition(counts == [1, 2, 0])
+        precondition(events.record() == 1)
+        // No further keystroke should be required to clear the displayed count.
+        let deadline = Date().addingTimeInterval(2)
+        while counts.last != 0 && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        precondition(counts == [1, 2, 0, 1, 0])
 
         let sampleRate = 1_000.0
         let keyOffset = 0.08

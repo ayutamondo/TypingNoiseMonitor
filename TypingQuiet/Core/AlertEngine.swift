@@ -27,14 +27,10 @@ final class AlertEngine {
     }
 
     func ingest(score: Double, at now: TimeInterval, configuration: AlertConfiguration) -> Evaluation {
-        recent.removeAll { now - $0.timestamp > configuration.windowSeconds }
-
         recent.append(RecentSample(timestamp: now, score: score))
-        recent.removeAll { now - $0.timestamp > configuration.windowSeconds }
-
         let scores = recent.map(\.score)
         let average = scores.isEmpty ? 0 : scores.reduce(0, +) / Double(scores.count)
-        let median = Self.median(scores) ?? 0
+        let median = Scoring.median(scores) ?? 0
         let peak = scores.max() ?? 0
         let loudCount = scores.filter { $0 >= configuration.loudScore }.count
 
@@ -46,14 +42,45 @@ final class AlertEngine {
             sampleCount: scores.count
         )
     }
+}
 
-    private static func median(_ values: [Double]) -> Double? {
-        guard !values.isEmpty else { return nil }
-        let sorted = values.sorted()
-        let middle = sorted.count / 2
-        if sorted.count.isMultiple(of: 2) {
-            return (sorted[middle - 1] + sorted[middle]) / 2
+/// Expire the oldest event even when the user stops typing.
+@MainActor
+final class LoudEventCounter {
+    private let window: TimeInterval
+    private let onChange: (Int) -> Void
+    private var expirations: [Date] = []
+    private var timer: Timer?
+
+    init(window: TimeInterval = 600, onChange: @escaping (Int) -> Void) {
+        self.window = window
+        self.onChange = onChange
+    }
+
+    func record() -> Int {
+        let now = Date()
+        expirations.append(now.addingTimeInterval(window))
+        refresh(at: now)
+        return expirations.count
+    }
+
+    func reset() {
+        expirations.removeAll()
+        timer?.invalidate()
+        timer = nil
+        onChange(0)
+    }
+
+    private func refresh(at now: Date) {
+        expirations.removeAll { $0 <= now }
+        onChange(expirations.count)
+        guard let next = expirations.first else { return }
+        if let timer, timer.isValid, timer.fireDate == next { return }
+        timer?.invalidate()
+        let nextTimer = Timer(fire: next, interval: 0, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.refresh(at: Date()) }
         }
-        return sorted[middle]
+        timer = nextTimer
+        RunLoop.main.add(nextTimer, forMode: .common)
     }
 }

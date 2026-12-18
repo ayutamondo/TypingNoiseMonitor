@@ -42,35 +42,6 @@ enum Scoring {
         return rawScore(features: corrected)
     }
 
-    /// Maps an acoustic raw score to a personal 0...100 typing-strength score.
-    /// Calibration anchors: quiet≈25, normal≈50, loud≈80.
-    static func personalScore(raw: Double, profile: KeyboardProfile?) -> Double {
-        guard let profile else { return clamp(raw) }
-
-        let q = profile.quietMedian
-        let n = Swift.max(profile.normalMedian, q + 0.5)
-        let l = Swift.max(profile.loudMedian, n + 0.5)
-
-        if raw <= q {
-            let floor = q - Swift.max(8, n - q)
-            return interpolate(raw, floor, q, 0, 25)
-        }
-        if raw <= n {
-            return interpolate(raw, q, n, 25, 50)
-        }
-        if raw <= l {
-            return interpolate(raw, n, l, 50, 80)
-        }
-        let ceiling = l + Swift.max(8, l - n)
-        return interpolate(raw, l, ceiling, 80, 100)
-    }
-
-    static func interpolate(_ x: Double, _ x0: Double, _ x1: Double, _ y0: Double, _ y1: Double) -> Double {
-        guard x1 > x0 else { return clamp(y1) }
-        let t = clamp((x - x0) / (x1 - x0), min: 0, max: 1)
-        return y0 + (y1 - y0) * t
-    }
-
     static func median(_ values: [Double]) -> Double? {
         guard !values.isEmpty else { return nil }
         let sorted = values.sorted()

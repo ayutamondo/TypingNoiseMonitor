@@ -43,30 +43,6 @@ struct AudioFeatures: Sendable {
     let spectralCentroidHz: Double
 }
 
-struct KeyboardProfile: Codable, Hashable {
-    let deviceID: String
-    let displayName: String
-    let quietMedian: Double
-    let normalMedian: Double
-    let loudMedian: Double
-    /// Quiet-room microphone level collected before the Quiet typing stage.
-    /// Older profiles decode with nil and do not enable ambient-noise pausing.
-    let ambientBaselineDB: Double?
-    let updatedAt: Date
-}
-
-enum TypingLevel: String, Codable {
-    case quiet = "Quiet"
-    case normal = "Normal"
-    case loud = "Loud"
-
-    static func from(score: Double) -> TypingLevel {
-        if score >= 50 { return .loud }
-        if score >= 35 { return .normal }
-        return .quiet
-    }
-}
-
 struct TypingSample: Identifiable, Equatable, Sendable {
     let id = UUID()
     let timestamp: Date

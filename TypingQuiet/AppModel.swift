@@ -25,11 +25,7 @@ final class AppModel: ObservableObject {
     private(set) var recentPeak: Double = 0
     private(set) var recentMedian: Double = 0
     private(set) var todayStats: [MinuteTypingStats] = []
-    private(set) var microphoneDB: Double = -80
-    private(set) var latestTypingRMSDB: Double?
-    @Published var keyboards: [KeyboardDeviceDescriptor] = []
     @Published var includedKeyboardIDs: Set<String> = []
-    @Published var profiles: [String: KeyboardProfile] = [:]
     @Published var inputPermission: InputPermissionState = .unknown
     @Published var microphonePermission: MicrophonePermissionState = .unknown
     @Published var lastError: String?
@@ -52,16 +48,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var loudWarningActive = false
     @Published private(set) var loudEventsInLastTenMinutes = 0
     @Published private(set) var isMeasurementPaused = false
-    @Published private(set) var ambientBaselineAvailable = false
     @Published private(set) var isMeasuringAmbientBaseline = false
-    @Published private(set) var ambientBaselineSecondsRemaining = 0
     @Published private(set) var historyRevision = 0
-
-    @Published var calibrationDeviceID: String?
-    @Published var calibrationStage: TypingLevel?
-    @Published var calibrationSecondsRemaining: Int = 0
-    @Published var calibrationAmbientSecondsRemaining: Int = 0
-    @Published var calibrationProgressText: String = ""
 
     private let audioMonitor = AudioMonitor()
     @Published private(set) var microphones = Microphone.inputs()
@@ -113,7 +101,6 @@ final class AppModel: ObservableObject {
         let wasRunning = audioMonitor.isRunning
         let resume = wantsMonitoring
         if monitoringEnabled {
-            cancelCalibration()
             stopMonitoring()
         }
         wantsMonitoring = resume
@@ -137,7 +124,7 @@ final class AppModel: ObservableObject {
         inputWarning = nil
         if UserDefaults.standard.string(forKey: "baselineInputUID") != mic.id {
             ambientBaselineReferenceDB = nil
-            UserDefaults.standard.removeObject(forKey: Self.ambientBaselineKey)
+            UserDefaults.standard.removeObject(forKey: AmbientBaselineStore.key)
         }
         needsFreshBaseline = false
         lastBufferTime = ProcessInfo.processInfo.systemUptime
@@ -169,19 +156,16 @@ final class AppModel: ObservableObject {
     }
     private let keyboardMonitor = KeyboardMonitor()
     private let alertEngine = AlertEngine()
-    private let calibrationStore = CalibrationStore()
     private let notifications = NotificationManager()
     private let statisticsStore = DailyStatisticsStore()
     private let historyStore = TypingHistoryStore()
     private let ambientNoiseGate = AmbientNoiseGate()
     let menuBarAudioLevel = MenuBarAudioLevel()
 
-    private var calibrationRawScores: [Double] = []
-    private var calibrationAmbientLevels: [Double] = []
-    private var calibrationAnchors: [TypingLevel: Double] = [:]
-    private var calibrationTimer: Timer?
     private var loudWarningTimer: Timer?
-    private var loudEventTimes: [TimeInterval] = []
+    private lazy var loudEvents = LoudEventCounter { [weak self] count in
+        self?.loudEventsInLastTenMinutes = count
+    }
     private var reportSamples: [TypingSample] = []
     private var shouldStartMonitoringAfterPermission = false
     private var shouldResumeMonitoringAfterWake = false
@@ -201,7 +185,6 @@ final class AppModel: ObservableObject {
     private let ambientBaselineMeasurementDuration: TimeInterval = 3
 
     private static let characterMessageKey = "characterMessage"
-    private static let ambientBaselineKey = "ambientBaselineDB.v2"
     private static let alertConfigurationKey = "alertConfiguration.v1"
     private static let characterImageDirectoryName = "Character"
 
@@ -212,17 +195,7 @@ final class AppModel: ObservableObject {
         // aggregate values, but those values are no longer needed.
         UserDefaults.standard.removeObject(forKey: "soundClassificationProfiles.v1")
         characterImageURL = Self.savedCharacterImageURL
-        profiles = calibrationStore.loadProfiles()
-        if let storedBaseline = UserDefaults.standard.object(forKey: Self.ambientBaselineKey) as? Double,
-           storedBaseline.isFinite {
-            ambientBaselineReferenceDB = storedBaseline
-        } else if let legacyBaseline = profiles["global-keyboard"]?.ambientBaselineDB,
-                  legacyBaseline.isFinite {
-            // Preserve the previously measured baseline while removing the
-            // discontinued Quiet / Normal / Loud profile dependency.
-            ambientBaselineReferenceDB = legacyBaseline
-            UserDefaults.standard.set(legacyBaseline, forKey: Self.ambientBaselineKey)
-        }
+        ambientBaselineReferenceDB = AmbientBaselineStore.load()
         todayStats = statisticsStore.stats(for: Date())
         allChartSamples = historyStore.samples(for: Date())
         // Keep a separate buffer so appending live samples does not trigger a
@@ -278,7 +251,6 @@ final class AppModel: ObservableObject {
 
         keyboardMonitor.onDevicesChanged = { [weak self] devices in
             guard let self else { return }
-            self.keyboards = devices
 
             var included = Set<String>()
             for device in devices {
@@ -311,8 +283,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    var statusLevel: TypingLevel { TypingLevel.from(score: currentScore) }
-
     var effectiveCharacterMessage: String {
         let trimmedMessage = characterMessage.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmedMessage.isEmpty ? "キーボードが少し元気です" : trimmedMessage
@@ -342,19 +312,8 @@ final class AppModel: ObservableObject {
         isMeasuringAmbientBaseline || isMeasurementPaused || signalMissing || inputWarning != nil
     }
 
-    var ambientStopThresholdDB: Double? { ambientNoiseGate.stopThresholdDB }
-    var ambientBaselineDB: Double? { ambientBaselineReferenceDB }
-    var ambientStopLevel: Double {
-        AmbientNoisePolicy.stopLevel(forLoudScore: alertConfiguration.loudScore)
-    }
-
     private var ambientStopOffsetDB: Double {
         AmbientNoisePolicy.stopOffsetDB(forLoudScore: alertConfiguration.loudScore)
-    }
-
-    var typingToAmbientDifferenceDB: Double? {
-        guard let latestTypingRMSDB else { return nil }
-        return latestTypingRMSDB - microphoneDB
     }
 
     func setLoudScore(_ value: Double) {
@@ -363,7 +322,7 @@ final class AppModel: ObservableObject {
     }
 
     func remeasureAmbientBaseline() {
-        UserDefaults.standard.removeObject(forKey: Self.ambientBaselineKey)
+        UserDefaults.standard.removeObject(forKey: AmbientBaselineStore.key)
         ambientBaselineReferenceDB = nil
         configureAmbientNoiseGate()
         if monitoringEnabled {
@@ -383,21 +342,6 @@ final class AppModel: ObservableObject {
     var todayLoudCount: Int { todayStats.reduce(0) { $0 + $1.loudCount } }
     var todayKeystrokeCount: Int { todayStats.reduce(0) { $0 + $1.keystrokeCount } }
 
-    /// Event-tap fallback events cannot be attributed to a physical HID device.
-    /// Use one shared calibration target so device detection is never required.
-    var calibrationDevices: [KeyboardDeviceDescriptor] {
-        return [KeyboardDeviceDescriptor(
-            id: "global-keyboard",
-            productName: "このMacのキーボード",
-            manufacturer: nil,
-            transport: nil,
-            vendorID: nil,
-            productID: nil,
-            locationID: nil,
-            serialNumber: nil
-        )]
-    }
-
     func statistics(since startDate: Date) -> [MinuteTypingStats] {
         statisticsStore.stats(since: startDate)
     }
@@ -413,6 +357,8 @@ final class AppModel: ObservableObject {
     func clearTypingHistory() {
         chartUpdateTimer?.invalidate()
         chartUpdateTimer = nil
+        resetAlerts()
+        currentScore = 0
         historyStore.clear()
         statisticsStore.clear()
         allChartSamples.removeAll()
@@ -456,7 +402,7 @@ final class AppModel: ObservableObject {
             if granted {
                 self.lastError = nil
             } else {
-                self.lastError = "マイクへのアクセスが許可されませんでした。システム設定で TypingQuiet を有効にしてください。"
+                self.lastError = "マイクへのアクセスが許可されませんでした。システム設定で TypingNoiseMonitor を有効にしてください。"
             }
         }
     }
@@ -522,7 +468,7 @@ final class AppModel: ObservableObject {
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            guard let data = makeAnalysisReport().data(using: .utf8) else {
+            guard let data = AnalysisReport.csv(samples: reportSamples, loudScore: alertConfiguration.loudScore).data(using: .utf8) else {
                 throw CocoaError(.fileWriteInapplicableStringEncoding)
             }
             try data.write(to: url, options: .atomic)
@@ -591,16 +537,10 @@ final class AppModel: ObservableObject {
         wakeRestartWorkItem = nil
         audioMonitor.stop()
         monitoringEnabled = false
-        alertEngine.reset()
-        loudWarningTimer?.invalidate()
-        loudWarningTimer = nil
-        loudWarningActive = false
-        loudEventTimes.removeAll()
-        loudEventsInLastTenMinutes = 0
+        resetAlerts()
         cancelAmbientBaselineMeasurement()
         ambientNoiseGate.reset()
         isMeasurementPaused = false
-        ambientBaselineAvailable = ambientBaselineReferenceDB != nil
         statisticsStore.flush()
     }
 
@@ -650,69 +590,6 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: workItem)
     }
 
-    func setKeyboardIncluded(_ deviceID: String, included: Bool) {
-        UserDefaults.standard.set(true, forKey: "keyboardPreferenceSeen.\(deviceID)")
-        UserDefaults.standard.set(included, forKey: "keyboardIncluded.\(deviceID)")
-        if included { includedKeyboardIDs.insert(deviceID) }
-        else { includedKeyboardIDs.remove(deviceID) }
-    }
-
-    func startCalibration(deviceID: String, stage: TypingLevel, seconds: Int = 8) {
-        calibrationTimer?.invalidate()
-        if let existingDeviceID = calibrationDeviceID, existingDeviceID != deviceID {
-            calibrationAnchors.removeAll()
-        }
-        calibrationDeviceID = deviceID
-        calibrationStage = stage
-        calibrationRawScores = []
-        calibrationSecondsRemaining = seconds
-        calibrationAmbientSecondsRemaining = stage == .quiet ? 3 : 0
-        if stage == .quiet {
-            calibrationAmbientLevels = []
-            calibrationProgressText = "周囲の音を計測中です。まだ打鍵しないでください"
-        } else {
-            calibrationProgressText = "\(stage.rawValue) の打鍵を計測中"
-        }
-
-        if !monitoringEnabled { startMonitoring() }
-        guard monitoringEnabled else { return }
-
-        calibrationTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
-            Task { @MainActor in
-                guard let self else { timer.invalidate(); return }
-                if self.calibrationAmbientSecondsRemaining > 0 {
-                    self.calibrationAmbientSecondsRemaining -= 1
-                    if self.calibrationAmbientSecondsRemaining == 0 {
-                        self.calibrationProgressText = "Quiet の打鍵を計測中"
-                    }
-                    return
-                }
-                self.calibrationSecondsRemaining -= 1
-                if self.calibrationSecondsRemaining <= 0 {
-                    timer.invalidate()
-                    self.finishCalibrationStage()
-                }
-            }
-        }
-    }
-
-    func cancelCalibration() {
-        calibrationTimer?.invalidate()
-        calibrationTimer = nil
-        calibrationDeviceID = nil
-        calibrationStage = nil
-        calibrationRawScores = []
-        calibrationAmbientLevels = []
-        calibrationAmbientSecondsRemaining = 0
-        calibrationProgressText = ""
-    }
-
-    func resetCalibration(deviceID: String) {
-        calibrationStore.remove(deviceID: deviceID)
-        profiles.removeValue(forKey: deviceID)
-        configureAmbientNoiseGate()
-    }
-
     func quit() {
         historyStore.flush()
         statisticsStore.flush()
@@ -727,10 +604,11 @@ final class AppModel: ObservableObject {
 
         // Wait until both the scoring window and the longer interference-check
         // window have arrived in the audio ring buffer.
+        let revision = historyRevision
         let session = audioMonitor.session
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self] in
             guard let self else { return }
-            guard self.audioMonitor.session == session, self.monitoringEnabled, !self.isTypingMeasurementUnavailable else { return }
+            guard self.historyRevision == revision, self.audioMonitor.session == session, self.monitoringEnabled, !self.isTypingMeasurementUnavailable else { return }
             let samples = self.audioMonitor.samples(around: event.timestamp)
             // Use a short window ending before the key event as the local
             // background reference. This gives the chart a per-keystroke
@@ -820,20 +698,10 @@ final class AppModel: ObservableObject {
         if reportSamples.count > 10_000 { reportSamples.removeFirst(reportSamples.count - 10_000) }
         historyStore.ingest(sample)
         currentScore = score
-        latestTypingRMSDB = features.rmsDB
-
-        if calibrationDeviceID == deviceID, calibrationStage != nil {
-            // The first Quiet-calibration phase is intentionally silent and
-            // contributes only to the ambient baseline, never to key strength.
-            if calibrationAmbientSecondsRemaining == 0 {
-                calibrationRawScores.append(raw)
-            }
-            return
-        }
 
         if score >= alertConfiguration.loudScore {
             showLoudWarningForOneMinute()
-            recordLoudEvent(at: ProcessInfo.processInfo.systemUptime)
+            recordLoudEvent()
         }
 
         let evaluation = alertEngine.ingest(
@@ -866,19 +734,11 @@ final class AppModel: ObservableObject {
             inputMeter.update(decibels: db)
             lastMeterUpdate = timestamp
         }
-        microphoneDB = db
         if timestamp - lastMenuBarAudioLevelUpdateTime >= menuBarAudioLevelUpdateInterval {
             lastMenuBarAudioLevelUpdateTime = timestamp
             menuBarAudioLevel.update(decibels: db)
         }
 
-        if calibrationAmbientSecondsRemaining > 0 {
-            calibrationAmbientLevels.append(db)
-            return
-        }
-        // Calibration must not be interrupted by a previously saved baseline.
-        // Its dedicated quiet phase is what establishes the next baseline.
-        guard calibrationStage == nil else { return }
         guard monitoringEnabled else { return }
 
         if isMeasuringAmbientBaseline {
@@ -900,7 +760,6 @@ final class AppModel: ObservableObject {
     private func configureAmbientNoiseGate() {
         let baseline = ambientBaselineReferenceDB
         ambientNoiseGate.configure(baselineDB: baseline, stopOffsetDB: ambientStopOffsetDB)
-        ambientBaselineAvailable = baseline != nil
         isMeasurementPaused = false
     }
 
@@ -913,7 +772,6 @@ final class AppModel: ObservableObject {
         guard monitoringEnabled, !isMeasuringAmbientBaseline else { return }
         ambientBaselineSamples.removeAll(keepingCapacity: true)
         ambientBaselineMeasurementStartedAt = nil
-        ambientBaselineSecondsRemaining = Int(ambientBaselineMeasurementDuration)
         isMeasuringAmbientBaseline = true
         isMeasurementPaused = false
         ambientNoiseGate.configure(baselineDB: nil, stopOffsetDB: ambientStopOffsetDB)
@@ -921,7 +779,6 @@ final class AppModel: ObservableObject {
 
     private func cancelAmbientBaselineMeasurement() {
         isMeasuringAmbientBaseline = false
-        ambientBaselineSecondsRemaining = 0
         ambientBaselineSamples.removeAll(keepingCapacity: true)
         ambientBaselineMeasurementStartedAt = nil
     }
@@ -933,7 +790,6 @@ final class AppModel: ObservableObject {
         ambientBaselineSamples.append(db)
 
         let elapsed = max(0, timestamp - startedAt)
-        ambientBaselineSecondsRemaining = max(0, Int(ceil(ambientBaselineMeasurementDuration - elapsed)))
         guard elapsed >= ambientBaselineMeasurementDuration, !ambientBaselineSamples.isEmpty else { return }
 
         // A lower quartile is less likely than an average to learn a voice or
@@ -944,7 +800,7 @@ final class AppModel: ObservableObject {
         ambientBaselineReferenceDB = baseline
         retriesRemaining = 3
         UserDefaults.standard.set(audioMonitor.activeInput?.id, forKey: "baselineInputUID")
-        UserDefaults.standard.set(baseline, forKey: Self.ambientBaselineKey)
+        UserDefaults.standard.set(baseline, forKey: AmbientBaselineStore.key)
         cancelAmbientBaselineMeasurement()
         configureAmbientNoiseGate()
     }
@@ -1042,15 +898,20 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func recordLoudEvent(at timestamp: TimeInterval) {
-        let windowStart = timestamp - 10 * 60
-        loudEventTimes.removeAll { $0 < windowStart }
-        loudEventTimes.append(timestamp)
-        loudEventsInLastTenMinutes = loudEventTimes.count
-        guard loudEventTimes.count >= alertConfiguration.notificationCount else { return }
+    private func resetAlerts() {
+        alertEngine.reset()
+        loudEvents.reset()
+        loudWarningTimer?.invalidate()
+        loudWarningTimer = nil
+        loudWarningActive = false
+    }
+
+    private func recordLoudEvent() {
+        let count = loudEvents.record()
+        guard count >= alertConfiguration.notificationCount else { return }
         notifications.sendFrequentLoudTypingAlert(
             threshold: alertConfiguration.loudScore,
-            count: alertConfiguration.notificationCount,
+            count: count,
             message: effectiveCharacterMessage,
             imageURL: characterImageURL
         )
@@ -1087,395 +948,10 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(data, forKey: alertConfigurationKey)
     }
 
-    private func makeAnalysisReport() -> String {
-        let dateFormatter = ISO8601DateFormatter()
-        let samples = reportSamples
-        let averageScore = samples.reduce(0.0) { $0 + $1.score } / Double(samples.count)
-        let loudCount = samples.filter { $0.score >= alertConfiguration.loudScore }.count
-        let intervals = samples.compactMap(\.intervalMilliseconds)
-        let averageInterval = intervals.average
-        let keysPerMinute = averageInterval > 0 ? 60_000 / averageInterval : 0
-        let averageLow = samples.map(\.lowBandShare).average * 100
-        let averageMid = samples.map(\.midBandShare).average * 100
-        let averageHigh = samples.map(\.highBandShare).average * 100
-        let averageCentroid = samples.map(\.spectralCentroidHz).average
-        let averageTransient = samples.map { $0.transientDB - $0.rmsDB }.average
-
-        var lines = [
-            "# TypingQuiet analysis report",
-            "# Generated at,\(dateFormatter.string(from: Date()))",
-            "# Audio recordings, keystroke text, and key codes are not included.",
-            "summary,value",
-            "sample_count,\(samples.count)",
-            "average_score,\(csvNumber(averageScore))",
-            "loud_threshold,\(csvNumber(alertConfiguration.loudScore))",
-            "loud_count,\(loudCount)",
-            "average_interval_ms,\(csvNumber(averageInterval))",
-            "estimated_keys_per_minute,\(csvNumber(keysPerMinute))",
-            "low_band_share_percent,\(csvNumber(averageLow))",
-            "mid_band_share_percent,\(csvNumber(averageMid))",
-            "high_band_share_percent,\(csvNumber(averageHigh))",
-            "spectral_centroid_hz,\(csvNumber(averageCentroid))",
-            "transient_over_rms_db,\(csvNumber(averageTransient))",
-            "",
-            "timestamp,score,raw_score,rms_db,ambient_db,signal_over_ambient_db,peak_db,transient_db,low_band_percent,mid_band_percent,high_band_percent,spectral_centroid_hz,interval_ms"
-        ]
-
-        lines += samples.map { sample in
-            [
-                dateFormatter.string(from: sample.timestamp),
-                csvNumber(sample.score),
-                csvNumber(sample.rawScore),
-                csvNumber(sample.rmsDB),
-                csvNumber(sample.ambientDB ?? 0),
-                csvNumber(sample.signalAboveAmbientDB ?? 0),
-                csvNumber(sample.peakDB),
-                csvNumber(sample.transientDB),
-                csvNumber(sample.lowBandShare * 100),
-                csvNumber(sample.midBandShare * 100),
-                csvNumber(sample.highBandShare * 100),
-                csvNumber(sample.spectralCentroidHz),
-                csvNumber(sample.intervalMilliseconds ?? 0)
-            ].joined(separator: ",")
-        }
-        return lines.joined(separator: "\n")
-    }
-
-    private func csvNumber(_ value: Double) -> String {
-        String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), value)
-    }
-
     private static let reportDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd-HHmm"
         return formatter
     }()
-
-    private func finishCalibrationStage() {
-        guard let deviceID = calibrationDeviceID,
-              let stage = calibrationStage,
-              let median = Scoring.median(calibrationRawScores) else {
-            calibrationProgressText = "打鍵数が足りません。もう一度試してください。"
-            calibrationStage = nil
-            return
-        }
-
-        calibrationAnchors[stage] = median
-        calibrationStage = nil
-        calibrationRawScores = []
-        alertEngine.reset()
-
-        if let quiet = calibrationAnchors[.quiet],
-           let normal = calibrationAnchors[.normal],
-           let loud = calibrationAnchors[.loud],
-           let device = keyboards.first(where: { $0.id == deviceID }) ?? calibrationDevices.first(where: { $0.id == deviceID }) {
-            let orderedQuiet = min(quiet, normal, loud)
-            let orderedLoud = max(quiet, normal, loud)
-            let orderedNormal = [quiet, normal, loud].sorted()[1]
-            let profile = KeyboardProfile(
-                deviceID: deviceID,
-                displayName: device.displayName,
-                quietMedian: orderedQuiet,
-                normalMedian: orderedNormal,
-                loudMedian: orderedLoud,
-                ambientBaselineDB: Scoring.median(calibrationAmbientLevels),
-                updatedAt: Date()
-            )
-            calibrationStore.save(profile)
-            profiles[deviceID] = profile
-            configureAmbientNoiseGate()
-            calibrationProgressText = "キャリブレーション完了"
-            calibrationAnchors.removeAll()
-            calibrationDeviceID = nil
-        } else {
-            calibrationProgressText = "\(stage.rawValue) を保存しました。次の強さを計測してください。"
-        }
-    }
-
-}
-
-private extension Array where Element == Double {
-    var average: Double {
-        guard !isEmpty else { return 0 }
-        return reduce(0, +) / Double(count)
-    }
-}
-
-
-private final class DailyStatisticsStore {
-    private var statsByMinute: [Date: MinuteTypingStats] = [:]
-    private var minuteKeysByDay: [Date: Set<Date>] = [:]
-    private var lastSavedAt = Date.distantPast
-    private let calendar = Calendar.current
-    private let fileURL: URL
-
-    init() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let directory = base.appendingPathComponent("TypingQuiet", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        fileURL = directory.appendingPathComponent("minute-stats.json")
-        load()
-        prune()
-    }
-
-    func ingest(score: Double, isLoud: Bool, at date: Date) {
-        let minute = minuteStart(for: date)
-        var stat = statsByMinute[minute] ?? MinuteTypingStats(
-            minuteStart: minute,
-            keystrokeCount: 0,
-            scoreTotal: 0,
-            minimumScore: nil,
-            peakScore: 0,
-            loudCount: 0
-        )
-        stat.keystrokeCount += 1
-        stat.scoreTotal += score
-        stat.minimumScore = min(stat.minimumScore ?? score, score)
-        stat.peakScore = max(stat.peakScore, score)
-        if isLoud { stat.loudCount += 1 }
-        if statsByMinute[minute] == nil {
-            minuteKeysByDay[calendar.startOfDay(for: minute), default: []].insert(minute)
-        }
-        statsByMinute[minute] = stat
-
-        if Date().timeIntervalSince(lastSavedAt) >= 10 {
-            flush()
-        }
-    }
-
-    func stats(for date: Date) -> [MinuteTypingStats] {
-        (minuteKeysByDay[calendar.startOfDay(for: date)] ?? [])
-            .compactMap { statsByMinute[$0] }
-            .sorted { $0.minuteStart < $1.minuteStart }
-    }
-
-    func stats(since startDate: Date) -> [MinuteTypingStats] {
-        statsByMinute.values
-            .filter { $0.minuteStart >= startDate }
-            .sorted { $0.minuteStart < $1.minuteStart }
-    }
-
-    func flush() {
-        prune()
-        let values = statsByMinute.values.sorted { $0.minuteStart < $1.minuteStart }
-        guard let data = try? JSONEncoder().encode(values) else { return }
-        do {
-            try data.write(to: fileURL, options: .atomic)
-            lastSavedAt = Date()
-        } catch {
-            // Statistics are best-effort; monitoring must continue even if persistence fails.
-        }
-    }
-
-    func clear() {
-        statsByMinute.removeAll()
-        minuteKeysByDay.removeAll()
-        lastSavedAt = Date.distantPast
-        try? FileManager.default.removeItem(at: fileURL)
-    }
-
-    private func load() {
-        guard let data = try? Data(contentsOf: fileURL),
-              let values = try? JSONDecoder().decode([MinuteTypingStats].self, from: data) else { return }
-        statsByMinute = Dictionary(uniqueKeysWithValues: values.map { ($0.minuteStart, $0) })
-        for minute in statsByMinute.keys {
-            minuteKeysByDay[calendar.startOfDay(for: minute), default: []].insert(minute)
-        }
-    }
-
-    private func prune() {
-        guard let cutoff = calendar.date(byAdding: .day, value: -90, to: Date()) else { return }
-        let cutoffDay = calendar.startOfDay(for: cutoff)
-        for day in Array(minuteKeysByDay.keys) where day <= cutoffDay {
-            for minute in minuteKeysByDay[day] ?? [] where minute < cutoff {
-                statsByMinute.removeValue(forKey: minute)
-                minuteKeysByDay[day]?.remove(minute)
-            }
-            if minuteKeysByDay[day]?.isEmpty == true { minuteKeysByDay.removeValue(forKey: day) }
-        }
-    }
-
-    private func minuteStart(for date: Date) -> Date {
-        let components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-        return calendar.date(from: components) ?? date
-    }
-}
-
-/// Persists derived per-keystroke measurements only. It never writes audio,
-/// input text, key codes, or keyboard identifiers to disk.
-private final class TypingHistoryStore {
-    private let calendar = Calendar.current
-    private let directory: URL
-    private let dateFormatter: DateFormatter
-    private var pending: [URL: [PersistedTypingSample]] = [:]
-    private var flushTimer: Timer?
-
-    init() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        directory = base.appendingPathComponent("TypingQuiet/history", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-
-        dateFormatter = DateFormatter()
-        dateFormatter.calendar = calendar
-        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        prune()
-    }
-
-    func ingest(_ sample: TypingSample) {
-        let url = fileURL(for: sample.timestamp)
-        pending[url, default: []].append(PersistedTypingSample(sample))
-
-        if pending.values.reduce(0, { $0 + $1.count }) >= 25 {
-            flush()
-        } else if flushTimer == nil {
-            flushTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in
-                self?.flush()
-            }
-        }
-    }
-
-    func recentSamples(limit: Int) -> [TypingSample] {
-        guard limit > 0 else { return [] }
-        let urls = historyFileURLs().sorted { $0.lastPathComponent > $1.lastPathComponent }
-        var result: [TypingSample] = []
-
-        for url in urls {
-            let records = samples(from: url)
-            result.append(contentsOf: records.reversed().prefix(limit - result.count))
-            if result.count == limit { break }
-        }
-        return result.reversed()
-    }
-
-    func samples(for date: Date) -> [TypingSample] {
-        samples(from: fileURL(for: date))
-    }
-
-    func availableDates() -> [Date] {
-        historyFileURLs()
-            .compactMap { dateFormatter.date(from: $0.deletingPathExtension().lastPathComponent) }
-            .sorted(by: >)
-    }
-
-    func clear() {
-        flushTimer?.invalidate()
-        flushTimer = nil
-        pending.removeAll()
-        for url in historyFileURLs() {
-            try? FileManager.default.removeItem(at: url)
-        }
-    }
-
-    func flush() {
-        flushTimer?.invalidate()
-        flushTimer = nil
-        let batches = pending
-        pending.removeAll()
-
-        let encoder = JSONEncoder()
-        for (url, records) in batches {
-            let lines = records.compactMap { record -> Data? in
-                guard let data = try? encoder.encode(record) else { return nil }
-                return data + Data([0x0A])
-            }
-            guard !lines.isEmpty else { continue }
-            if !FileManager.default.fileExists(atPath: url.path) {
-                FileManager.default.createFile(atPath: url.path, contents: nil)
-            }
-            guard let handle = try? FileHandle(forWritingTo: url) else { continue }
-            defer { try? handle.close() }
-            do {
-                try handle.seekToEnd()
-                for line in lines { try handle.write(contentsOf: line) }
-            } catch {
-                // The in-memory dashboard must continue even if history cannot be saved.
-            }
-        }
-        prune()
-    }
-
-    private func fileURL(for date: Date) -> URL {
-        directory.appendingPathComponent("\(dateFormatter.string(from: date)).jsonl")
-    }
-
-    private func historyFileURLs() -> [URL] {
-        (try? FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ))?.filter { $0.pathExtension == "jsonl" } ?? []
-    }
-
-    private func samples(from url: URL) -> [TypingSample] {
-        guard let data = try? Data(contentsOf: url),
-              let text = String(data: data, encoding: .utf8) else { return [] }
-        return text.split(separator: "\n").compactMap { line in
-            try? JSONDecoder()
-                .decode(PersistedTypingSample.self, from: Data(line.utf8))
-                .typingSample
-        }
-    }
-
-    private func prune() {
-        guard let cutoff = calendar.date(byAdding: .day, value: -90, to: Date()) else { return }
-        for url in historyFileURLs() {
-            let name = url.deletingPathExtension().lastPathComponent
-            guard let date = dateFormatter.date(from: name), date < cutoff else { continue }
-            try? FileManager.default.removeItem(at: url)
-        }
-    }
-}
-
-private struct PersistedTypingSample: Codable {
-    let timestamp: Date
-    let score: Double
-    let rawScore: Double
-    let rmsDB: Double
-    let peakDB: Double
-    let transientDB: Double
-    let lowBandShare: Double
-    let midBandShare: Double
-    let highBandShare: Double
-    let spectralCentroidHz: Double
-    let ambientDB: Double?
-    // Kept optional to continue reading history created by the experimental
-    // voice-profile build; new records do not write this value.
-    let typingConfidence: Double?
-    let intervalMilliseconds: Double?
-
-    init(_ sample: TypingSample) {
-        timestamp = sample.timestamp
-        score = sample.score
-        rawScore = sample.rawScore
-        rmsDB = sample.rmsDB
-        peakDB = sample.peakDB
-        transientDB = sample.transientDB
-        lowBandShare = sample.lowBandShare
-        midBandShare = sample.midBandShare
-        highBandShare = sample.highBandShare
-        spectralCentroidHz = sample.spectralCentroidHz
-        ambientDB = sample.ambientDB
-        typingConfidence = nil
-        intervalMilliseconds = sample.intervalMilliseconds
-    }
-
-    var typingSample: TypingSample {
-        TypingSample(
-            timestamp: timestamp,
-            deviceID: "",
-            score: score,
-            rawScore: rawScore,
-            rmsDB: rmsDB,
-            peakDB: peakDB,
-            transientDB: transientDB,
-            lowBandShare: lowBandShare,
-            midBandShare: midBandShare,
-            highBandShare: highBandShare,
-            spectralCentroidHz: spectralCentroidHz,
-            ambientDB: ambientDB,
-            intervalMilliseconds: intervalMilliseconds
-        )
-    }
 }

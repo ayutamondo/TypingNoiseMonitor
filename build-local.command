@@ -5,18 +5,16 @@ out=$(mktemp -d "${TMPDIR:-/tmp}/tnm.XXXXXX")
 app="$out/TypingNoiseMonitor.app"
 c="$app/Contents"
 mkdir -p "$c/MacOS" "$c/Resources" "$out/AppIcon.iconset"
-cp -R TypingQuiet "$out/TypingQuiet"
-sed -i "" "s/@State /@LocalViewState /g" "$out/TypingQuiet/Views/SettingsView.swift"
-echo "import SwiftUI" > "$out/TypingQuiet/LocalViewState.swift"
-echo "typealias LocalViewState<Value> = SwiftUI.State<Value>" >> "$out/TypingQuiet/LocalViewState.swift"
-swiftc -module-cache-path "${TNM_CACHE:-$out/cache}" -swift-version 5 -target arm64-apple-macosx13.0 -O -whole-module-optimization -module-name TypingNoiseMonitor "$out"/TypingQuiet/**/*.swift -o "$c/MacOS/TypingNoiseMonitor"
+swiftc -module-cache-path "${TNM_CACHE:-$out/cache}" -swift-version 5 -target arm64-apple-macosx13.0 -O -whole-module-optimization -module-name TypingNoiseMonitor TypingQuiet/**/*.swift -o "$c/MacOS/TypingNoiseMonitor"
 p="$c/Info.plist"
 cp TypingQuiet/Info.plist "$p"
 plutil -replace CFBundleExecutable -string TypingNoiseMonitor "$p"
 plutil -replace CFBundleName -string TypingNoiseMonitor "$p"
 plutil -replace CFBundleIdentifier -string org.typingnoisemonitor.TypingQuiet.local "$p"
 plutil -replace CFBundleShortVersionString -string 2.2.3 "$p"
-plutil -replace CFBundleVersion -string 69 "$p"
+build=$(awk '/CURRENT_PROJECT_VERSION = / {gsub(/;/, "", $3); print $3; exit}' TypingQuiet.xcodeproj/project.pbxproj)
+[[ "$build" == <-> ]] || { echo "ビルド番号を取得できませんでした。" >&2; exit 1; }
+plutil -replace CFBundleVersion -string "$build" "$p"
 plutil -replace LSMinimumSystemVersion -string 13.0 "$p"
 plutil -insert CFBundleIconFile -string AppIcon "$p"
 for size in 16 32 128 256 512; do
